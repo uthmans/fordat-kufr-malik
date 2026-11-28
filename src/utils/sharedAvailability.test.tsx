@@ -31,7 +31,9 @@ test('a driver phone clock set ten minutes wrong does not hide an active driver'
   for (const skew of [-600_000, 600_000]) {
     const snapshot = { ...row.snapshot, currentLocation: { ...driver.currentLocation, timestamp: now + skew } };
     assert.equal(isSharedDriverActive({ ...row, snapshot }, now), true);
-    assert.equal(onServerClock({ ...row, snapshot }).currentLocation.timestamp, Date.parse(row.received_at));
+    const shown = onServerClock({ ...row, snapshot: { ...snapshot, seatCountUpdatedAt: now + skew - 2000 } });
+    assert.equal(shown.currentLocation.timestamp, Date.parse(row.received_at));
+    assert.equal(shown.seatCountUpdatedAt, Date.parse(row.received_at) - 2000);
   }
 });
 

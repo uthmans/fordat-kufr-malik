@@ -102,7 +102,7 @@ export function useSharedDrivers(drivers: Driver[], localDriverId: string | null
         else if (readSharedDriverRow(payload.new)) {
           acceptRows([payload.new]); observeServerTime((payload.new as SharedDriverRow).received_at, true);
         }
-        else setStatus('error');
+        else console.warn('Skipped an unreadable driver update.');
       }).subscribe(result => {
         if (!alive.current || !visible() || generation !== readerGeneration) return;
         if (result === 'SUBSCRIBED') void refresh();

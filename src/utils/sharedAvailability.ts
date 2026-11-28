@@ -26,12 +26,19 @@ export function hasLastSharedLocation(row: SharedDriverRow | undefined, now: num
     Number.isFinite(received) && received > 0 && received <= now;
 }
 
-// Show another phone's location on the server's clock (see hasRecentSharedReport).
+// Show another phone's times on the server's clock (see hasRecentSharedReport). The fix is under
+// 2 minutes old when sent, so received_at minus its timestamp estimates that phone's clock error
+// (overstating freshness by at most 2 minutes). Without a live fix there is nothing to correct.
 export function onServerClock(row: SharedDriverRow): PublicDriver {
-  const location = row.snapshot.currentLocation;
-  return location.timestamp > 0
-    ? { ...row.snapshot, currentLocation: { ...location, timestamp: Date.parse(row.received_at) } }
-    : row.snapshot;
+  const { snapshot } = row;
+  if (!(snapshot.currentLocation.timestamp > 0)) return snapshot;
+  const received = Date.parse(row.received_at);
+  const delta = received - snapshot.currentLocation.timestamp;
+  const shift = (time: number | undefined) => time && time > 0 ? Math.min(time + delta, received) : time;
+  return { ...snapshot, currentLocation: { ...snapshot.currentLocation, timestamp: received },
+    seatCountUpdatedAt: shift(snapshot.seatCountUpdatedAt),
+    departureCountdownSetAt: shift(snapshot.departureCountdownSetAt),
+    lastActiveTime: shift(snapshot.lastActiveTime) };
 }
 
 export function formatLastSeen(timestamp: number, now: number, isAr: boolean): string {
