@@ -3,19 +3,38 @@ import { Driver, DriverStatus, Language, ActiveTab, SeatRequest, TripLogEntry, A
 import { INITIAL_DRIVERS, PRAYER_SHIFT_CONFIGS } from '../data/initialDrivers';
 import { DETOUR_NODES } from '../data/routeNodes';
 import { evaluateGPSLocation, interpolateRoutePoint } from '../utils/geo';
+import { acceptBooking, BookingState } from '../utils/bookingAcceptance';
+import { DriverLocationWatch } from '../utils/driverLocationWatch';
+import { inferRouteDirection } from '../utils/routeDirection';
+import { pauseInactiveDrivers, recordDutyMovement } from '../utils/dutyActivity';
+import { isDemoRequest, isDemoLog, isDemoArchive } from '../utils/dataFreshness';
+import { AUTH_DRIVER_KEY, VILLAGER_NAME_KEY, normalizeVillagerName, readDriverSession, readVillagerName, storeIdentity } from '../utils/identityStorage';
+import { matchesDriverPin } from '../utils/driverPin';
+import { isSeatRequest, isTripLog, isArchivedTrip, readStoredCollection, restoreDrivers, readSyncMessage } from '../utils/transitData';
+import { archiveTrip } from '../utils/tripArchive';
+import { declineBooking } from '../utils/bookingDecline';
+import { persistTransitReset } from '../utils/transitReset';
+import { changePassengerCount, PassengerChange } from '../utils/passengerCount';
+import { editDriverProfile, DriverProfileUpdates } from '../utils/driverProfile';
+import { useSharedDrivers } from '../hooks/useSharedDrivers';
+import { AdminAccessSession, ADMIN_SESSION_KEY } from '../utils/adminAccessSession';
+import type { SharingResolution } from '../utils/sharingReconciliation';
 
 const DRIVERS_KEY = 'kufr_malik_transit_drivers_v8';
 const REQUESTS_KEY = 'kufr_malik_transit_requests_v6';
 const TRIP_LOGS_KEY = 'kufr_malik_transit_triplogs_v6';
 const TRIP_HISTORY_KEY = 'kufr_malik_transit_history_v6';
-const AUTH_DRIVER_KEY = 'kufr_malik_auth_driver_id_v6';
 const ADMIN_AUTH_KEY = 'kufr_malik_admin_auth_v6';
 const LANG_KEY = 'kufr_malik_transit_lang';
 const CONTRAST_KEY = 'kufr_malik_transit_contrast';
 
-const MASTER_ADMIN_PIN = '9999';
 
 interface TransitContextType {
+  shared: ReturnType<typeof useSharedDrivers>;
+  showDemoData: boolean;
+  setShowDemoData: (value: boolean) => void;
+  dataNow: number;
+  isOnline: boolean;
   drivers: Driver[];
   currentDriver: Driver | undefined;
   selectedDriverId: string;
@@ -32,6 +51,8 @@ interface TransitContextType {
   loginDriver: (driverId: string, pin: string) => boolean;
   logoutDriver: () => void;
   activateDriverOnLogin: (driverId: string) => void;
+  villagerName: string;
+  rememberVillagerName: (name: string) => string;
 
   // Driver Availability & Shift controls
   toggleDriverDuty: (driverId: string) => void;
@@ -41,14 +62,17 @@ interface TransitContextType {
   resumeDutyFromInactivity: (driverId: string) => void;
 
   // Driver Profile Updates
-  updateDriverProfile: (driverId: string, updates: Partial<Driver>) => void;
+  updateDriverProfile: (driverId: string, updates: DriverProfileUpdates) => boolean;
 
   // Passenger counter
   incrementPassengers: (id: string) => void;
   decrementPassengers: (id: string) => void;
   updateDriverPassengers: (id: string, count: number) => void;
+  confirmDriverPassengers: (id: string) => void;
+  fillDriverPassengers: (id: string) => void;
   updateDriverNote: (id: string, noteEn: string, noteAr: string) => void;
   resetAll: () => void;
+  resetStatus: 'saved' | 'memory' | null;
 
 
   // Real GPS Geolocation
@@ -56,6 +80,10 @@ interface TransitContextType {
   startRealGPSTracking: () => void;
   stopRealGPSTracking: () => void;
   gpsError: string | null;
+  sharingPhase: 'idle' | 'gps' | 'connecting';
+  sharingError: boolean;
+  startDriverSharing: (resolution?: SharingResolution) => Promise<boolean>;
+  stopDriverSharing: () => void;
 
   // GPS Simulation
   isSimulatingGPS: boolean;
@@ -74,9 +102,9 @@ interface TransitContextType {
     passengerName: string,
     seatCount: number,
     phone?: string
-  ) => void;
-  acceptSeatRequest: (requestId: string) => void;
-  declineSeatRequest: (requestId: string) => void;
+  ) => boolean;
+  acceptSeatRequest: (requestId: string) => boolean;
+  declineSeatRequest: (requestId: string) => boolean;
 
   // Driver Trip Log & Archive
   tripLogs: TripLogEntry[];
@@ -85,56 +113,68 @@ interface TransitContextType {
   clearTripLog: (driverId: string) => void;
   archiveCurrentTrip: (driverId: string) => void;
   deleteArchivedTrip: (tripId: string) => void;
-  clearAllTripHistory: () => void;
+  clearAllTripHistory: (tripIds?: readonly string[]) => void;
 
   // Admin Portal
   isAdminAuthenticated: boolean;
-  adminLogin: (pin: string) => boolean;
+  adminLogin: (pin: string) => Promise<boolean>;
   adminLogout: () => void;
-  adminUpdateDriver: (driverId: string, updates: Partial<Driver>) => void;
+  adminUpdateDriver: (driverId: string, updates: DriverProfileUpdates) => boolean;
 }
 
 const TransitContext = createContext<TransitContextType | undefined>(undefined);
 
 export const TransitProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const [showDemoData, setShowDemoDataState] = useState(false);
+  const setShowDemoData = (value: boolean) => {
+    if (value && !adminAuthenticatedRef.current) return;
+    setShowDemoDataState(value);
+    try { localStorage.setItem('kufr_malik_show_demo_v1', String(value)); } catch {}
+  };
+  const [dataNow, setDataNow] = useState(Date.now);
+  const [isOnline, setIsOnline] = useState(() => typeof navigator === 'undefined' || navigator.onLine);
+  useEffect(() => {
+    const refresh = () => { setDataNow(Date.now()); setIsOnline(navigator.onLine); };
+    const interval = setInterval(refresh, 15000);
+    window.addEventListener('online', refresh);
+    window.addEventListener('offline', refresh);
+    document.addEventListener('visibilitychange', refresh);
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener('online', refresh);
+      window.removeEventListener('offline', refresh);
+      document.removeEventListener('visibilitychange', refresh);
+    };
+  }, []);
   const [drivers, setDrivers] = useState<Driver[]>(() => {
-    try {
-      const saved = localStorage.getItem(DRIVERS_KEY) || localStorage.getItem('kufr_malik_transit_drivers_v7');
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length >= 8 && parsed[0].nameEn) {
-          return parsed.map((d: Driver) => ({
-            ...d,
-            prayerShift: d.prayerShift || (d.isLateShift ? 'after_maghrib' : 'regular_day'),
-            lastActiveTime: d.lastActiveTime || Date.now(),
-            autoPausedForInactivity: d.autoPausedForInactivity || false
-          }));
-        }
-      }
-    } catch {}
-    return INITIAL_DRIVERS;
+    const saved = restoreDrivers();
+    return saved.length ? saved : INITIAL_DRIVERS;
   });
 
 
-  const [selectedDriverId, setSelectedDriverId] = useState<string>(drivers[0]?.id || 'driver-1');
+  // Restore only a known roster ID, including sessions saved by older app versions.
+  const [authenticatedDriverId, setAuthenticatedDriverId] = useState<string | null>(() => readDriverSession(drivers));
+  const authenticatedDriverIdRef = useRef(authenticatedDriverId);
+  authenticatedDriverIdRef.current = authenticatedDriverId;
+  const [selectedDriverId, setSelectedDriverId] = useState<string>(authenticatedDriverId || drivers[0]?.id || 'driver-1');
+  const [villagerName, setVillagerName] = useState(readVillagerName);
 
-  // Driver Auth State
-  const [authenticatedDriverId, setAuthenticatedDriverId] = useState<string | null>(() => {
-    try {
-      return localStorage.getItem(AUTH_DRIVER_KEY);
-    } catch {}
-    return null;
-  });
+  const rememberVillagerName = useCallback((name: string) => {
+    const normalized = normalizeVillagerName(name);
+    setVillagerName(normalized);
+    storeIdentity(VILLAGER_NAME_KEY, normalized);
+    return normalized;
+  }, []);
 
   // Admin Auth State
-  const [isAdminAuthenticated, setIsAdminAuthenticated] = useState<boolean>(() => {
-    try {
-      return localStorage.getItem(ADMIN_AUTH_KEY) === 'true';
-    } catch {}
-    return false;
-  });
+  const [isAdminAuthenticated, setIsAdminAuthenticated] = useState(false);
+  const adminAuthenticatedRef = useRef(isAdminAuthenticated);
+  adminAuthenticatedRef.current = isAdminAuthenticated;
+  const adminSession = useRef<AdminAccessSession | null>(null);
+  adminSession.current ??= new AdminAccessSession();
+  const adminGeneration = useRef(0);
 
-  const [activeTab, setActiveTab] = useState<ActiveTab>('villager');
+  const [activeTab, setActiveTab] = useState<ActiveTab>(authenticatedDriverId ? 'driver' : 'villager');
 
   const [language, setLanguageState] = useState<Language>(() => {
     try {
@@ -153,94 +193,46 @@ export const TransitProvider: React.FC<{ children: React.ReactNode }> = ({ child
   });
 
   // Sample initial requests
-  const [seatRequests, setSeatRequests] = useState<SeatRequest[]>(() => {
-    try {
-      const saved = localStorage.getItem(REQUESTS_KEY);
-      if (saved) return JSON.parse(saved);
-    } catch {}
-    return [
-      {
-        id: 'req-sample-1',
-        driverId: 'driver-1',
-        passengerName: 'Ahmad Kanaan',
-        seatCount: 1,
-        phone: '+972599111222',
-        timestamp: Date.now() - 5 * 60 * 1000,
-        status: 'pending'
-      },
-      {
-        id: 'req-sample-2',
-        driverId: 'driver-3',
-        passengerName: 'Um Mohammad',
-        seatCount: 2,
-        phone: '+972598333444',
-        timestamp: Date.now() - 2 * 60 * 1000,
-        status: 'pending'
-      }
-    ];
-  });
+  const [seatRequests, setSeatRequests] = useState<SeatRequest[]>(() => readStoredCollection(REQUESTS_KEY, isSeatRequest));
 
   // Active Trip Log (passengers for current round)
-  const [tripLogs, setTripLogs] = useState<TripLogEntry[]>(() => {
-    try {
-      const saved = localStorage.getItem(TRIP_LOGS_KEY);
-      if (saved) return JSON.parse(saved);
-    } catch {}
-    return [
-      {
-        id: 'log-1',
-        driverId: 'driver-1',
-        passengerName: 'Zaid Khader',
-        seatCount: 2,
-        phone: '+972599555666',
-        status: 'confirmed',
-        confirmedAt: Date.now() - 15 * 60 * 1000
-      },
-      {
-        id: 'log-2',
-        driverId: 'driver-1',
-        passengerName: 'Ibrahim Hamed',
-        seatCount: 1,
-        phone: '+972568777888',
-        status: 'confirmed',
-        confirmedAt: Date.now() - 8 * 60 * 1000
-      }
-    ];
-  });
+  const [tripLogs, setTripLogs] = useState<TripLogEntry[]>(() => readStoredCollection(TRIP_LOGS_KEY, isTripLog));
 
   // Archived Trips History
-  const [tripHistory, setTripHistory] = useState<ArchivedTrip[]>(() => {
-    try {
-      const saved = localStorage.getItem(TRIP_HISTORY_KEY);
-      if (saved) return JSON.parse(saved);
-    } catch {}
-    return [
-      {
-        id: 'arch-1',
-        driverId: 'driver-1',
-        timestamp: Date.now() - 2 * 3600 * 1000,
-        formattedDate: 'Today, 08:30 AM',
-        passengersCount: 7,
-        locationStatus: 'in_ramallah',
-        entries: [
-          { id: 'h-1', driverId: 'driver-1', passengerName: 'Abu Fadi', seatCount: 2, phone: '+972599112233', status: 'confirmed', confirmedAt: Date.now() - 3 * 3600 * 1000 },
-          { id: 'h-2', driverId: 'driver-1', passengerName: 'Khaled', seatCount: 3, phone: '+972598223344', status: 'confirmed', confirmedAt: Date.now() - 2.8 * 3600 * 1000 },
-          { id: 'h-3', driverId: 'driver-1', passengerName: 'Tariq', seatCount: 2, phone: '+972569334455', status: 'confirmed', confirmedAt: Date.now() - 2.5 * 3600 * 1000 }
-        ]
-      }
-    ];
-  });
+  const [tripHistory, setTripHistory] = useState<ArchivedTrip[]>(() => readStoredCollection(TRIP_HISTORY_KEY, isArchivedTrip));
+  const tripHistoryRef = useRef(tripHistory);
+  tripHistoryRef.current = tripHistory;
+
+  // Read the latest accepted changes even before React renders a second tap.
+  const bookingStateRef = useRef<BookingState>({ drivers, requests: seatRequests, logs: tripLogs });
+  bookingStateRef.current = { drivers, requests: seatRequests, logs: tripLogs };
 
   // Real GPS state
   const [isTrackingRealGPS, setIsTrackingRealGPS] = useState(false);
   const [gpsError, setGpsError] = useState<string | null>(null);
-  const watchIdRef = useRef<number | null>(null);
+  const [resetStatus, setResetStatus] = useState<'saved' | 'memory' | null>(null);
+  const gpsWatchRef = useRef<DriverLocationWatch | null>(null);
+  const gpsReadyRef = useRef<((ready: boolean) => void) | null>(null);
+  const sharingGeneration = useRef(0);
+  const sharingBusy = useRef(false);
+  const [sharingPhase, setSharingPhase] = useState<'idle' | 'gps' | 'connecting'>('idle');
+  const [sharingError, setSharingError] = useState(false);
 
   // Simulation state
   const [isSimulatingGPS, setIsSimulatingGPS] = useState(false);
+  const simulationTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const [simulationProgress, setSimulationProgressState] = useState(30);
-  const [simulationDirection, setSimulationDirection] = useState<'to_ramallah' | 'to_kufr_malik'>('to_ramallah');
+  const [simulationDirection, setSimulationDirectionState] = useState<'to_ramallah' | 'to_kufr_malik'>('to_ramallah');
+  const setSimulationDirection = (direction: 'to_ramallah' | 'to_kufr_malik') => {
+    if (adminAuthenticatedRef.current) setSimulationDirectionState(direction);
+  };
   const [isDetourSimulated, setIsDetourSimulated] = useState(false);
+
+  const stopSimulation = () => {
+    if (simulationTimerRef.current !== null) clearInterval(simulationTimerRef.current);
+    simulationTimerRef.current = null;
+    setIsSimulatingGPS(false);
+  };
 
   // Broadcast sync helper
   const broadcastSync = (type: string, payload: any) => {
@@ -254,51 +246,109 @@ export const TransitProvider: React.FC<{ children: React.ReactNode }> = ({ child
   };
 
   const saveDrivers = useCallback((newDrivers: Driver[]) => {
+    bookingStateRef.current.drivers = newDrivers;
     setDrivers(newDrivers);
     try { localStorage.setItem(DRIVERS_KEY, JSON.stringify(newDrivers)); } catch {}
     broadcastSync('UPDATE_DRIVERS', newDrivers);
   }, []);
 
+  const adoptSharedOwner = (driver: Driver) => {
+    const latest = bookingStateRef.current.drivers;
+    if (!latest.some(current => current.id === driver.id) || authenticatedDriverIdRef.current !== driver.id) return undefined;
+    saveDrivers(latest.map(current => current.id === driver.id ? driver : current));
+    return driver;
+  };
+  const restoreSharedIdentity = (id: string | null, freshLogin: boolean) => {
+    if (id !== authenticatedDriverIdRef.current) { stopRealGPSTracking(); stopSimulation(); }
+    authenticatedDriverIdRef.current = id;
+    setAuthenticatedDriverId(id);
+    storeIdentity(AUTH_DRIVER_KEY, id);
+    if (id) {
+      setSelectedDriverId(id); setActiveTab('driver');
+      if (freshLogin) activateDriverOnLogin(id);
+    }
+  };
+  const shared = useSharedDrivers(drivers, authenticatedDriverId, adoptSharedOwner, restoreSharedIdentity);
+
   const saveRequests = useCallback((newRequests: SeatRequest[]) => {
+    bookingStateRef.current.requests = newRequests;
     setSeatRequests(newRequests);
     try { localStorage.setItem(REQUESTS_KEY, JSON.stringify(newRequests)); } catch {}
     broadcastSync('UPDATE_REQUESTS', newRequests);
   }, []);
 
   const saveTripLogs = useCallback((newLogs: TripLogEntry[]) => {
+    bookingStateRef.current.logs = newLogs;
     setTripLogs(newLogs);
     try { localStorage.setItem(TRIP_LOGS_KEY, JSON.stringify(newLogs)); } catch {}
     broadcastSync('UPDATE_TRIP_LOGS', newLogs);
   }, []);
 
   const saveTripHistory = useCallback((newHistory: ArchivedTrip[]) => {
+    tripHistoryRef.current = newHistory;
     setTripHistory(newHistory);
     try { localStorage.setItem(TRIP_HISTORY_KEY, JSON.stringify(newHistory)); } catch {}
     broadcastSync('UPDATE_TRIP_HISTORY', newHistory);
   }, []);
 
+  const applyTransitReset = (resetDrivers: Driver[]) => {
+    adminLogout();
+    shared.stopSharing();
+    void shared.signOut();
+    // Invalidate identity first so queued GPS callbacks cannot repopulate a driver.
+    authenticatedDriverIdRef.current = null;
+    stopRealGPSTracking();
+    stopSimulation();
+    bookingStateRef.current = { drivers: resetDrivers, requests: [], logs: [] };
+    tripHistoryRef.current = [];
+    setDrivers(resetDrivers);
+    setSeatRequests([]);
+    setTripLogs([]);
+    setTripHistory([]);
+    setAuthenticatedDriverId(null);
+    adminAuthenticatedRef.current = false;
+    setIsAdminAuthenticated(false);
+    setSelectedDriverId(resetDrivers[0].id);
+    setIsDetourSimulated(false);
+    setSimulationProgressState(30);
+    setSimulationDirectionState('to_ramallah');
+    setGpsError(null);
+    setDataNow(Date.now());
+    setActiveTab('settings');
+    setResetStatus(persistTransitReset(resetDrivers) ? 'saved' : 'memory');
+  };
+
   // Multi-tab listener
   useEffect(() => {
     if (typeof window === 'undefined' || !('BroadcastChannel' in window)) return;
-    const channel = new BroadcastChannel('kufr_malik_transit_hub_v6');
+    // Some browsers expose the API while denying channel creation.
+    let channel: BroadcastChannel;
+    try { channel = new BroadcastChannel('kufr_malik_transit_hub_v6'); } catch { return; }
 
     channel.onmessage = (event) => {
-      const { type, payload } = event.data || {};
-      if (type === 'UPDATE_DRIVERS' && Array.isArray(payload)) {
+      const message = readSyncMessage(event.data);
+      if (!message) return;
+      if (message.type === 'RESET_TRANSIT') {
+        applyTransitReset(message.payload);
+      } else if (message.type === 'UPDATE_DRIVERS') {
+        const payload = message.payload;
+        setDataNow(Date.now());
+        bookingStateRef.current.drivers = payload;
         setDrivers(payload);
-      } else if (type === 'UPDATE_REQUESTS' && Array.isArray(payload)) {
+      } else if (message.type === 'UPDATE_REQUESTS') {
+        const payload = message.payload;
+        bookingStateRef.current.requests = payload;
         setSeatRequests(payload);
-      } else if (type === 'UPDATE_TRIP_LOGS' && Array.isArray(payload)) {
+      } else if (message.type === 'UPDATE_TRIP_LOGS') {
+        const payload = message.payload;
+        bookingStateRef.current.logs = payload;
         setTripLogs(payload);
-      } else if (type === 'UPDATE_TRIP_HISTORY' && Array.isArray(payload)) {
-        setTripHistory(payload);
-      } else if (type === 'GPS_SIM_PROGRESS') {
-        if (typeof payload?.progress === 'number') {
-          setSimulationProgressState(payload.progress);
-        }
-        if (typeof payload?.isDetour === 'boolean') {
-          setIsDetourSimulated(payload.isDetour);
-        }
+      } else if (message.type === 'UPDATE_TRIP_HISTORY') {
+        tripHistoryRef.current = message.payload;
+        setTripHistory(message.payload);
+      } else if (message.type === 'GPS_SIM_PROGRESS' && adminAuthenticatedRef.current) {
+        setSimulationProgressState(message.payload.progress);
+        setIsDetourSimulated(message.payload.isDetour);
       }
     };
 
@@ -319,36 +369,40 @@ export const TransitProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
   // Auto-activate driver on morning login
   const activateDriverOnLogin = useCallback((driverId: string) => {
-    setDrivers((prev) => {
-      const target = prev.find((d) => d.id === driverId);
-      if (!target) return prev;
-      const updated = prev.map((d) =>
-        d.id === driverId
-          ? {
-              ...d,
-              isOnDuty: true,
-              autoPausedForInactivity: false,
-              lastActiveTime: Date.now(),
-              lastUpdated: new Date().toISOString()
-            }
-          : d
-      );
-      try { localStorage.setItem(DRIVERS_KEY, JSON.stringify(updated)); } catch {}
-      broadcastSync('UPDATE_DRIVERS', updated);
-      return updated;
-    });
-  }, []);
+    const prev = bookingStateRef.current.drivers;
+    const target = prev.find((d) => d.id === driverId);
+    if (!target) return;
+    const updated = prev.map((d) =>
+      d.id === driverId
+        ? {
+            ...d,
+            isOnDuty: true,
+            autoPausedForInactivity: false,
+            lastActiveTime: Date.now(),
+            lastUpdated: new Date().toISOString()
+          }
+        : d
+    );
+    saveDrivers(updated);
+  }, [saveDrivers]);
 
   // Driver Authentication Logic
   const loginDriver = (driverId: string, pin: string): boolean => {
-    const driver = drivers.find((d) => d.id === driverId);
+    const driver = bookingStateRef.current.drivers.find((d) => d.id === driverId);
     if (!driver) return false;
 
-    // PIN check against driver pin, default 1234, or Master admin 9999
-    if (driver.pinCode === pin || pin === '1234' || pin === MASTER_ADMIN_PIN) {
+    // Only the selected driver's assigned PIN can open this local profile.
+    if (matchesDriverPin(driver, pin)) {
+      if (authenticatedDriverIdRef.current !== driverId) {
+        shared.stopSharing();
+        stopRealGPSTracking();
+        stopSimulation();
+      }
+      authenticatedDriverIdRef.current = driverId;
       setAuthenticatedDriverId(driverId);
       setSelectedDriverId(driverId);
-      try { localStorage.setItem(AUTH_DRIVER_KEY, driverId); } catch {}
+      storeIdentity(AUTH_DRIVER_KEY, driverId);
+      setActiveTab('driver');
       
       // Automatic Morning Login Duty: auto-set isOnDuty to true and clear inactivity pause
       activateDriverOnLogin(driverId);
@@ -362,35 +416,58 @@ export const TransitProvider: React.FC<{ children: React.ReactNode }> = ({ child
   };
 
   const logoutDriver = () => {
+    shared.stopSharing();
+    void shared.signOut();
+    authenticatedDriverIdRef.current = null;
+    // A shared phone must not keep updating the previous driver's GPS position.
+    stopRealGPSTracking();
+    stopSimulation();
     setAuthenticatedDriverId(null);
-    try { localStorage.removeItem(AUTH_DRIVER_KEY); } catch {}
+    storeIdentity(AUTH_DRIVER_KEY, null);
+    setActiveTab('driver');
   };
 
-  // Admin Login Logic (Master PIN: 9999)
-  const adminLogin = (pin: string): boolean => {
-    if (pin.trim() === MASTER_ADMIN_PIN) {
-      setIsAdminAuthenticated(true);
-      try { localStorage.setItem(ADMIN_AUTH_KEY, 'true'); } catch {}
-      if (typeof window !== 'undefined' && navigator.vibrate) {
-        try { navigator.vibrate([50, 50, 50]); } catch {}
-      }
-      return true;
+  const applyAdminAccess = (valid: boolean) => {
+    adminAuthenticatedRef.current = valid;
+    setIsAdminAuthenticated(valid);
+    if (!valid) {
+      stopSimulation();
+      setShowDemoDataState(false);
+      try { localStorage.setItem('kufr_malik_show_demo_v1', 'false'); } catch {}
     }
-    return false;
-  };
-
-  const adminLogout = () => {
-    setIsAdminAuthenticated(false);
     try { localStorage.removeItem(ADMIN_AUTH_KEY); } catch {}
   };
+  const adminLogin = async (code: string) => {
+    const generation = ++adminGeneration.current;
+    const valid = await adminSession.current!.login(code);
+    if (generation !== adminGeneration.current) return false;
+    applyAdminAccess(valid); return valid;
+  };
+  const adminLogout = () => {
+    ++adminGeneration.current; applyAdminAccess(false); void adminSession.current!.logout();
+  };
+  useEffect(() => {
+    let alive = true;
+    const restore = async () => {
+      const generation = ++adminGeneration.current;
+      applyAdminAccess(false);
+      const valid = await adminSession.current!.restore();
+      if (alive && generation === adminGeneration.current) applyAdminAccess(valid);
+    };
+    const sync = (event: StorageEvent) => { if (event.key === ADMIN_SESSION_KEY || event.key === null) void restore(); };
+    void restore(); window.addEventListener('storage', sync);
+    return () => { alive=false; ++adminGeneration.current; window.removeEventListener('storage', sync); };
+  }, []);
 
   // On Duty / Off Duty Toggle
   const toggleDriverDuty = (driverId: string) => {
-    const updated = drivers.map((d) => {
+    const updated = bookingStateRef.current.drivers.map((d) => {
       if (d.id === driverId) {
         return {
           ...d,
           isOnDuty: !d.isOnDuty,
+          departureCountdown: d.isOnDuty ? null : d.departureCountdown,
+          departureCountdownSetAt: d.isOnDuty ? undefined : d.departureCountdownSetAt,
           autoPausedForInactivity: false,
           lastActiveTime: Date.now(),
           lastUpdated: new Date().toISOString()
@@ -408,7 +485,7 @@ export const TransitProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const setDriverPrayerShift = (driverId: string, shift: PrayerShiftPreset) => {
     const config = PRAYER_SHIFT_CONFIGS[shift];
     const isLate = shift === 'after_maghrib' || shift === 'after_isha';
-    const updated = drivers.map((d) => {
+    const updated = bookingStateRef.current.drivers.map((d) => {
       if (d.id === driverId) {
         return {
           ...d,
@@ -430,14 +507,16 @@ export const TransitProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
   // Quick Departure Announcement Countdown
   const setDepartureCountdown = (driverId: string, countdown: DepartureCountdown) => {
-    const updated = drivers.map((d) => {
-      if (d.id === driverId) {
+    const now = Date.now();
+    setDataNow(now);
+    const updated = bookingStateRef.current.drivers.map((d) => {
+      if (d.id === driverId && (d.isOnDuty || countdown === null)) {
         return {
           ...d,
           departureCountdown: countdown,
-          departureCountdownSetAt: countdown ? Date.now() : undefined,
-          lastActiveTime: Date.now(),
-          lastUpdated: new Date().toISOString()
+          departureCountdownSetAt: countdown ? now : undefined,
+          lastActiveTime: now,
+          lastUpdated: new Date(now).toISOString()
         };
       }
       return d;
@@ -450,7 +529,7 @@ export const TransitProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
   // Resume Duty when Auto-Paused for Inactivity
   const resumeDutyFromInactivity = (driverId: string) => {
-    const updated = drivers.map((d) => {
+    const updated = bookingStateRef.current.drivers.map((d) => {
       if (d.id === driverId) {
         return {
           ...d,
@@ -470,7 +549,7 @@ export const TransitProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
   // Late Shift Indicator Toggle (legacy fallback)
   const toggleDriverLateShift = (driverId: string) => {
-    const updated: Driver[] = drivers.map((d): Driver => {
+    const updated: Driver[] = bookingStateRef.current.drivers.map((d): Driver => {
       if (d.id === driverId) {
         const nextState = !d.isLateShift;
         const newShift: PrayerShiftPreset = nextState ? 'after_maghrib' : 'regular_day';
@@ -495,161 +574,207 @@ export const TransitProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
   // Kufr Malik 45-minute Inactivity Auto-Timeout Monitor
   useEffect(() => {
-    const FORTY_FIVE_MINS = 45 * 60 * 1000;
-    const interval = setInterval(() => {
+    const checkInactivity = () => {
       const now = Date.now();
-      setDrivers((prev) => {
-        let hasChanges = false;
-        const updated = prev.map((d) => {
-          if (
-            d.isOnDuty &&
-            d.status === 'in_kufr_malik' &&
-            d.lastActiveTime &&
-            now - d.lastActiveTime > FORTY_FIVE_MINS
-          ) {
-            hasChanges = true;
-            return {
-              ...d,
-              isOnDuty: false,
-              autoPausedForInactivity: true,
-              lastUpdated: new Date().toISOString()
-            };
-          }
-          return d;
-        });
+      const prev = bookingStateRef.current.drivers;
+      const updated = pauseInactiveDrivers(prev, now);
+      if (updated !== prev) saveDrivers(updated);
+    };
+    const checkWhenVisible = () => {
+      if (document.visibilityState === 'visible') checkInactivity();
+    };
+    checkInactivity();
+    const interval = setInterval(checkInactivity, 30000);
+    document.addEventListener('visibilitychange', checkWhenVisible);
+    window.addEventListener('focus', checkInactivity);
+    window.addEventListener('pageshow', checkInactivity);
 
-        if (hasChanges) {
-          try { localStorage.setItem(DRIVERS_KEY, JSON.stringify(updated)); } catch {}
-          broadcastSync('UPDATE_DRIVERS', updated);
-          return updated;
-        }
-        return prev;
-      });
-    }, 30000);
-
-    return () => clearInterval(interval);
+    return () => {
+      clearInterval(interval);
+      document.removeEventListener('visibilitychange', checkWhenVisible);
+      window.removeEventListener('focus', checkInactivity);
+      window.removeEventListener('pageshow', checkInactivity);
+    };
   }, []);
 
 
   // Driver Profile Updates (by driver or admin)
-  const updateDriverProfile = (driverId: string, updates: Partial<Driver>) => {
-    const updated = drivers.map((d) => {
+  const updateDriverProfile = (driverId: string, updates: DriverProfileUpdates) => {
+    const latest = bookingStateRef.current.drivers;
+    const updated = editDriverProfile(latest, driverId, updates, Date.now());
+    if (!updated) return false;
+    if (updated !== latest) saveDrivers(updated);
+    return true;
+  };
+
+  const adminUpdateDriver = (driverId: string, updates: DriverProfileUpdates) => {
+    return updateDriverProfile(driverId, updates);
+  };
+
+  // Dynamic GPS Proximity text updater
+  const updateDriverLocation = useCallback((driverId: string, lat: number, lng: number, accuracy?: number, liveDriverId?: string, sampleTimestamp = Date.now()) => {
+    const prevDrivers = bookingStateRef.current.drivers;
+    if (liveDriverId && authenticatedDriverIdRef.current !== liveDriverId) return;
+    const target = prevDrivers.find((d) => d.id === driverId);
+    if (!target) return;
+
+    if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) return;
+    const gpsMode: Driver['gpsMode'] = liveDriverId ? 'live' : 'simulation';
+    if (!Number.isFinite(sampleTimestamp) || sampleTimestamp <= 0 ||
+        (target.gpsMode === gpsMode && sampleTimestamp <= target.currentLocation?.timestamp)) return;
+    const location = { lat, lng, accuracy: typeof accuracy === 'number' && Number.isFinite(accuracy) && accuracy >= 0 ? accuracy : 10, timestamp: sampleTimestamp };
+    const movement = inferRouteDirection(location, target.gpsMode === gpsMode ? target.directionAnchor : undefined);
+
+    const analysis = evaluateGPSLocation(
+      lat,
+      lng,
+      movement.bearing,
+      target.nameEn,
+      target.nameAr,
+      target.status
+    );
+
+    const updated = prevDrivers.map((d) => {
       if (d.id === driverId) {
         return {
           ...d,
-          ...updates,
+          status: analysis.status,
+          ...recordDutyMovement(d, location, gpsMode, Date.now()),
+          currentLocation: location,
+          directionAnchor: movement.anchor,
+          gpsMode,
+          detectedNodeId: analysis.detectedNode.id,
+          isDetour: analysis.isDetour,
+          detourNameEn: analysis.detourNameEn,
+          detourNameAr: analysis.detourNameAr,
+          currentStopEn: analysis.customStopEn || analysis.detectedNode.nameEn,
+          currentStopAr: analysis.customStopAr || analysis.detectedNode.nameAr,
+          proximityStatusEn: analysis.proximityTextEn,
+          proximityStatusAr: analysis.proximityTextAr,
+          bearing: analysis.bearing,
           lastUpdated: new Date().toISOString()
         };
       }
       return d;
     });
+
     saveDrivers(updated);
-  };
-
-  const adminUpdateDriver = (driverId: string, updates: Partial<Driver>) => {
-    updateDriverProfile(driverId, updates);
-  };
-
-  // Dynamic GPS Proximity text updater
-  const updateDriverLocation = useCallback((driverId: string, lat: number, lng: number, accuracy?: number) => {
-    setDrivers((prevDrivers) => {
-      const target = prevDrivers.find((d) => d.id === driverId);
-      if (!target) return prevDrivers;
-
-      const analysis = evaluateGPSLocation(
-        lat,
-        lng,
-        target.currentLocation ? 50 : 0,
-        target.nameEn,
-        target.nameAr
-      );
-
-      const updated = prevDrivers.map((d) => {
-        if (d.id === driverId) {
-          return {
-            ...d,
-            status: analysis.status,
-            currentLocation: {
-              lat,
-              lng,
-              accuracy: accuracy || 10,
-              timestamp: Date.now()
-            },
-            detectedNodeId: analysis.detectedNode.id,
-            isDetour: analysis.isDetour,
-            detourNameEn: analysis.detourNameEn,
-            detourNameAr: analysis.detourNameAr,
-            currentStopEn: analysis.customStopEn || analysis.detectedNode.nameEn,
-            currentStopAr: analysis.customStopAr || analysis.detectedNode.nameAr,
-            proximityStatusEn: analysis.proximityTextEn,
-            proximityStatusAr: analysis.proximityTextAr,
-            bearing: analysis.bearing,
-            lastUpdated: new Date().toISOString()
-          };
-        }
-        return d;
-      });
-
-      try { localStorage.setItem(DRIVERS_KEY, JSON.stringify(updated)); } catch {}
-      broadcastSync('UPDATE_DRIVERS', updated);
-      return updated;
-    });
-  }, []);
+  }, [saveDrivers]);
 
   // HTML5 Geolocation Tracking
-  const startRealGPSTracking = () => {
+  const startRealGPSTracking = (): Promise<boolean> => {
+    stopRealGPSTracking();
+    const driverId = authenticatedDriverIdRef.current;
+    if (!driverId || !bookingStateRef.current.drivers.some((driver) => driver.id === driverId)) {
+      setGpsError(language === 'ar' ? 'سجل دخولك كسائق لتشغيل GPS الهاتف' : 'Sign in as a driver to use phone GPS');
+      return Promise.resolve(false);
+    }
     if (!navigator.geolocation) {
       setGpsError(language === 'ar' ? 'نظام GPS غير مدعوم في هذا المتصفح' : 'Geolocation is not supported');
-      return;
+      return Promise.resolve(false);
     }
 
     setGpsError(null);
     setIsTrackingRealGPS(true);
-    setIsSimulatingGPS(false);
+    stopSimulation();
+    setShowDemoData(false);
+
+    const ready = new Promise<boolean>(resolve => {
+      const timer = setTimeout(() => {
+        setGpsError(language === 'ar' ? 'لم نتمكن من تحديد موقعك. شغّل موقع الهاتف وحاول مرة أخرى.' : 'Could not find your location. Turn on phone location and try again.');
+        stopRealGPSTracking();
+      }, 30000);
+      gpsReadyRef.current = value => { clearTimeout(timer); gpsReadyRef.current = null; resolve(value); };
+    });
 
     try {
-      watchIdRef.current = navigator.geolocation.watchPosition(
-        (pos) => {
+      if (!gpsWatchRef.current) gpsWatchRef.current = new DriverLocationWatch(
+        navigator.geolocation,
+        (ownerId, pos) => {
+          if (authenticatedDriverIdRef.current !== ownerId) return;
+          const { latitude, longitude } = pos.coords;
+          if (!Number.isFinite(latitude) || !Number.isFinite(longitude) || Math.abs(latitude) > 90 || Math.abs(longitude) > 180 ||
+              !Number.isFinite(pos.timestamp) || pos.timestamp <= 0 || pos.timestamp > Date.now() || Date.now() - pos.timestamp >= 120000) return;
           setGpsError(null);
           updateDriverLocation(
-            selectedDriverId,
+            ownerId,
             pos.coords.latitude,
             pos.coords.longitude,
-            pos.coords.accuracy
+            pos.coords.accuracy,
+            ownerId,
+            pos.timestamp
           );
+          gpsReadyRef.current?.(true);
         },
         (err) => {
-          setGpsError(err.message || 'GPS Signal Lost');
-        },
-        {
-          enableHighAccuracy: true,
-          maximumAge: 1000,
-          timeout: 10000
+          setGpsError(language === 'ar'
+            ? (err.code === 1 ? 'اسمح للتطبيق باستخدام الموقع من إعدادات المتصفح، ثم حاول مرة أخرى.' : 'شغّل موقع الهاتف وانتقل لمكان بإشارة أفضل، ثم حاول مرة أخرى.')
+            : (err.code === 1 ? 'Allow location access in your browser settings, then try again.' : 'Turn on phone location and move somewhere with a better signal, then try again.'));
+          if (gpsReadyRef.current || err.code === 1) stopRealGPSTracking();
         }
       );
+      gpsWatchRef.current.start(driverId);
     } catch (e: any) {
-      setGpsError(e.message || 'Error initializing GPS');
+      gpsWatchRef.current?.stop();
+      stopRealGPSTracking();
+      setGpsError(language === 'ar' ? 'تعذر تشغيل الموقع. تحقق من إعدادات موقع الهاتف ثم حاول مرة أخرى.' : 'Could not start location. Check phone location settings and try again.');
     }
+    return ready;
   };
 
   const stopRealGPSTracking = () => {
-    if (watchIdRef.current !== null) {
-      navigator.geolocation.clearWatch(watchIdRef.current);
-      watchIdRef.current = null;
-    }
+    sharingGeneration.current++;
+    sharingBusy.current = false;
+    setSharingPhase('idle');
+    setSharingError(false);
+    gpsReadyRef.current?.(false);
+    gpsWatchRef.current?.stop();
     setIsTrackingRealGPS(false);
+    shared.stopSharing();
+  };
+
+  const stopDriverSharing = () => {
+    stopRealGPSTracking();
+    shared.stopSharing();
+    setGpsError(null);
+  };
+
+  const startDriverSharing = async (resolution?: SharingResolution) => {
+    if (sharingBusy.current) return false;
+    if (!navigator.onLine) {
+      setGpsError(language === 'ar' ? 'لا يوجد اتصال بالإنترنت. اتصل بالإنترنت وحاول مرة أخرى.' : 'You are offline. Connect to the internet and try again.');
+      return false;
+    }
+    shared.stopSharing();
+    const ready = startRealGPSTracking();
+    const generation = sharingGeneration.current;
+    sharingBusy.current = true;
+    setSharingPhase('gps');
+    try {
+      if (!await ready || generation !== sharingGeneration.current) return false;
+      setSharingPhase('connecting');
+      const started = await shared.startSharing(() => bookingStateRef.current.drivers.find(d => d.id === authenticatedDriverIdRef.current), resolution);
+      if (generation === sharingGeneration.current) setSharingError(started === false);
+      return started === true;
+    } catch {
+      if (generation === sharingGeneration.current) setSharingError(true);
+      return false;
+    } finally {
+      if (generation === sharingGeneration.current) { sharingBusy.current = false; setSharingPhase('idle'); }
+    }
   };
 
   useEffect(() => {
     return () => {
-      if (watchIdRef.current !== null) {
-        navigator.geolocation.clearWatch(watchIdRef.current);
-      }
+      gpsWatchRef.current?.stop();
+      gpsReadyRef.current?.(false);
+      sharingGeneration.current++;
     };
   }, []);
 
   // Simulation controls
   const toggleGPSSimulation = () => {
+    if (!adminAuthenticatedRef.current) return;
     if (!isSimulatingGPS) {
       stopRealGPSTracking();
     }
@@ -657,29 +782,31 @@ export const TransitProvider: React.FC<{ children: React.ReactNode }> = ({ child
   };
 
   const setSimulationProgress = (progress: number) => {
+    if (!adminAuthenticatedRef.current) return;
     setSimulationProgressState(progress);
     broadcastSync('GPS_SIM_PROGRESS', { progress, isDetour: isDetourSimulated });
 
     if (isDetourSimulated) {
       const detour = DETOUR_NODES[0];
-      updateDriverLocation(selectedDriverId, detour.lat, detour.lng, 15);
+      updateDriverLocation(authenticatedDriverIdRef.current || selectedDriverId, detour.lat, detour.lng, 15);
     } else {
       const pt = interpolateRoutePoint(progress);
-      updateDriverLocation(selectedDriverId, pt.lat, pt.lng, 5);
+      updateDriverLocation(authenticatedDriverIdRef.current || selectedDriverId, pt.lat, pt.lng, 5);
     }
   };
 
   const toggleDetourSimulation = () => {
+    if (!adminAuthenticatedRef.current) return;
     const nextDetour = !isDetourSimulated;
     setIsDetourSimulated(nextDetour);
     broadcastSync('GPS_SIM_PROGRESS', { progress: simulationProgress, isDetour: nextDetour });
 
     if (nextDetour) {
       const detour = DETOUR_NODES[0];
-      updateDriverLocation(selectedDriverId, detour.lat, detour.lng, 15);
+      updateDriverLocation(authenticatedDriverIdRef.current || selectedDriverId, detour.lat, detour.lng, 15);
     } else {
       const pt = interpolateRoutePoint(simulationProgress);
-      updateDriverLocation(selectedDriverId, pt.lat, pt.lng, 5);
+      updateDriverLocation(authenticatedDriverIdRef.current || selectedDriverId, pt.lat, pt.lng, 5);
     }
   };
 
@@ -688,6 +815,7 @@ export const TransitProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
     const interval = setInterval(() => {
       setSimulationProgressState((prev) => {
+        if (simulationTimerRef.current !== interval) return prev;
         let next = prev;
         if (simulationDirection === 'to_ramallah') {
           next = prev + 3;
@@ -705,61 +833,55 @@ export const TransitProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
         if (isDetourSimulated) {
           const detour = DETOUR_NODES[0];
-          updateDriverLocation(selectedDriverId, detour.lat, detour.lng, 15);
+          updateDriverLocation(authenticatedDriverIdRef.current || selectedDriverId, detour.lat, detour.lng, 15);
         } else {
           const pt = interpolateRoutePoint(next);
-          updateDriverLocation(selectedDriverId, pt.lat, pt.lng, 5);
+          updateDriverLocation(authenticatedDriverIdRef.current || selectedDriverId, pt.lat, pt.lng, 5);
         }
 
         broadcastSync('GPS_SIM_PROGRESS', { progress: next, isDetour: isDetourSimulated });
         return next;
       });
     }, 1500);
-
-    return () => clearInterval(interval);
+    simulationTimerRef.current = interval;
+    return () => {
+      clearInterval(interval);
+      if (simulationTimerRef.current === interval) simulationTimerRef.current = null;
+    };
   }, [isSimulatingGPS, simulationDirection, isDetourSimulated, selectedDriverId, updateDriverLocation]);
 
   // Passenger counter
-  const updateDriverPassengers = (id: string, count: number) => {
-    const clamped = Math.max(0, Math.min(7, count));
+  const commitPassengerChange = (id: string, change: PassengerChange) => {
+    // Read the current session, including a logout/switch before React rerenders.
+    if (authenticatedDriverIdRef.current !== id) return;
+    const latest = bookingStateRef.current.drivers;
+    const updated = changePassengerCount(latest, id, change, Date.now());
+    if (!updated || updated === latest) return;
+    saveDrivers(updated);
     if (typeof window !== 'undefined' && navigator.vibrate) {
       try { navigator.vibrate(20); } catch {}
     }
-    const updated = drivers.map((d) =>
-      d.id === id
-        ? {
-            ...d,
-            passengers: clamped,
-            lastActiveTime: Date.now(),
-            autoPausedForInactivity: false,
-            lastUpdated: new Date().toISOString()
-          }
-        : d
-    );
-    saveDrivers(updated);
   };
 
+  const updateDriverPassengers = (id: string, count: number) => commitPassengerChange(id, { kind: 'set', count });
+  const confirmDriverPassengers = (id: string) => commitPassengerChange(id, { kind: 'confirm' });
+  const fillDriverPassengers = (id: string) => commitPassengerChange(id, { kind: 'full' });
   const incrementPassengers = (id: string) => {
-    const driver = drivers.find((d) => d.id === id);
-    if (!driver) return;
-    updateDriverPassengers(id, driver.passengers + 1);
+    commitPassengerChange(id, { kind: 'adjust', delta: 1 });
   };
 
   const decrementPassengers = (id: string) => {
-    const driver = drivers.find((d) => d.id === id);
-    if (!driver) return;
-    updateDriverPassengers(id, driver.passengers - 1);
+    commitPassengerChange(id, { kind: 'adjust', delta: -1 });
   };
 
   const updateDriverNote = (id: string, noteEn: string, noteAr: string) => {
-    const updated = drivers.map((d) =>
+    const updated = bookingStateRef.current.drivers.map((d) =>
       d.id === id
         ? {
             ...d,
             departureNoteEn: noteEn,
             departureNoteAr: noteAr,
             lastActiveTime: Date.now(),
-            autoPausedForInactivity: false,
             lastUpdated: new Date().toISOString()
           }
         : d
@@ -775,60 +897,50 @@ export const TransitProvider: React.FC<{ children: React.ReactNode }> = ({ child
     seatCount: number,
     phone?: string
   ) => {
+    const latest = bookingStateRef.current;
+    const driver = latest.drivers.find(d => d.id === driverId);
+    const primaryName = normalizeVillagerName(passengerName);
+    if (!driver || !primaryName || !Number.isSafeInteger(seatCount) || seatCount < 1 ||
+        !Number.isSafeInteger(driver.maxCapacity) || seatCount > driver.maxCapacity) return false;
     const newReq: SeatRequest = {
       id: `req-${Date.now()}-${Math.random().toString(36).substr(2, 4)}`,
       driverId,
-      passengerName,
+      passengerName: primaryName,
       seatCount,
       phone,
       timestamp: Date.now(),
       status: 'pending'
     };
 
-    const updated = [newReq, ...seatRequests];
+    const updated = [newReq, ...latest.requests];
     saveRequests(updated);
+    rememberVillagerName(primaryName);
+    return true;
   };
 
   const acceptSeatRequest = (requestId: string) => {
-    const req = seatRequests.find((r) => r.id === requestId);
-    if (!req) return;
+    const next = acceptBooking(bookingStateRef.current, requestId, authenticatedDriverIdRef.current, Date.now());
+    if (!next) return false;
+    bookingStateRef.current = next;
+    saveDrivers(next.drivers);
+    saveTripLogs(next.logs);
+    saveRequests(next.requests);
 
     if (typeof window !== 'undefined' && navigator.vibrate) {
       try { navigator.vibrate([40, 60, 40]); } catch {}
     }
 
-    const driver = drivers.find((d) => d.id === req.driverId);
-    if (driver && driver.passengers + req.seatCount <= driver.maxCapacity) {
-      updateDriverPassengers(driver.id, driver.passengers + req.seatCount);
-    }
-
-    // Add to Trip Log for driver
-    const newTripEntry: TripLogEntry = {
-      id: `log-${Date.now()}-${Math.random().toString(36).substr(2, 3)}`,
-      driverId: req.driverId,
-      passengerName: req.passengerName,
-      seatCount: req.seatCount,
-      phone: req.phone,
-      status: 'confirmed',
-      confirmedAt: Date.now()
-    };
-
-    saveTripLogs([newTripEntry, ...tripLogs]);
-
-    const updated = seatRequests.map((r) =>
-      r.id === requestId ? { ...r, status: 'accepted' as const } : r
-    );
-    saveRequests(updated);
+    return true;
   };
 
   const declineSeatRequest = (requestId: string) => {
+    const updated = declineBooking(bookingStateRef.current, requestId, authenticatedDriverIdRef.current);
+    if (!updated) return false;
+    saveRequests(updated);
     if (typeof window !== 'undefined' && navigator.vibrate) {
       try { navigator.vibrate(50); } catch {}
     }
-    const updated = seatRequests.map((r) =>
-      r.id === requestId ? { ...r, status: 'declined' as const } : r
-    );
-    saveRequests(updated);
+    return true;
   };
 
   const addTripLogEntry = (
@@ -859,31 +971,25 @@ export const TransitProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
   // Archive Current Trip & Reset Active Log for new trip
   const archiveCurrentTrip = (driverId: string) => {
-    const driver = drivers.find((d) => d.id === driverId);
-    const driverEntries = tripLogs.filter((l) => l.driverId === driverId);
-    const totalSeats = driverEntries.reduce((sum, e) => sum + e.seatCount, 0) || (driver?.passengers ?? 0);
-
-    const now = new Date();
-    const formattedDate = now.toLocaleDateString(language === 'ar' ? 'ar-EG' : 'en-US', {
+    const now = Date.now();
+    const formattedDate = new Date(now).toLocaleDateString(language === 'ar' ? 'ar-EG' : 'en-US', {
       month: 'short',
       day: 'numeric',
       hour: '2-digit',
       minute: '2-digit'
     });
 
-    const newArchivedTrip: ArchivedTrip = {
-      id: `arch-${Date.now()}-${Math.random().toString(36).substr(2, 4)}`,
-      driverId,
-      timestamp: Date.now(),
-      formattedDate,
-      passengersCount: Math.min(7, totalSeats),
-      locationStatus: driver?.status || 'in_kufr_malik',
-      entries: driverEntries
-    };
-
-    saveTripHistory([newArchivedTrip, ...tripHistory]);
-    clearTripLog(driverId);
-    updateDriverPassengers(driverId, 0);
+    const latest = bookingStateRef.current;
+    const next = archiveTrip({ drivers: latest.drivers, logs: latest.logs, history: tripHistoryRef.current },
+      driverId, now, `arch-${now}-${Math.random().toString(36).slice(2, 8)}`, formattedDate, showDemoData);
+    if (!next) return;
+    // Commit all in-memory changes before another tap can use stale React state.
+    bookingStateRef.current = { ...latest, drivers: next.drivers, logs: next.logs };
+    tripHistoryRef.current = next.history;
+    saveTripHistory(next.history);
+    saveTripLogs(next.logs);
+    saveDrivers(next.drivers);
+    setDataNow(now);
 
     if (typeof window !== 'undefined' && navigator.vibrate) {
       try { navigator.vibrate([30, 40, 30]); } catch {}
@@ -891,29 +997,23 @@ export const TransitProvider: React.FC<{ children: React.ReactNode }> = ({ child
   };
 
   const deleteArchivedTrip = (tripId: string) => {
-    const updated = tripHistory.filter((t) => t.id !== tripId);
-    saveTripHistory(updated);
+    clearAllTripHistory([tripId]);
   };
 
-  const clearAllTripHistory = () => {
-    saveTripHistory([]);
+  const clearAllTripHistory = (tripIds?: readonly string[]) => {
+    if (!adminAuthenticatedRef.current) return;
+    const latest = tripHistoryRef.current;
+    const selected = new Set(tripIds ?? latest.map(trip => trip.id));
+    const updated = latest.filter(trip => !selected.has(trip.id));
+    if (updated.length !== latest.length) saveTripHistory(updated);
   };
 
   const resetAll = () => {
-    saveDrivers(INITIAL_DRIVERS);
-    localStorage.removeItem(REQUESTS_KEY);
-    localStorage.removeItem(TRIP_LOGS_KEY);
-    localStorage.removeItem(TRIP_HISTORY_KEY);
-    localStorage.removeItem(AUTH_DRIVER_KEY);
-    localStorage.removeItem(ADMIN_AUTH_KEY);
-    setAuthenticatedDriverId(null);
-    setIsAdminAuthenticated(false);
-    setSeatRequests([]);
-    setTripLogs([]);
-    setTripHistory([]);
-    setIsSimulatingGPS(false);
-    setIsDetourSimulated(false);
-    stopRealGPSTracking();
+    const resetDrivers = structuredClone(INITIAL_DRIVERS);
+    applyTransitReset(resetDrivers);
+    // One reset event lets every tab clear its sessions and tracking as well as data.
+    // Receivers apply it without rebroadcasting, preventing reset loops.
+    broadcastSync('RESET_TRANSIT', resetDrivers);
   };
 
   const effectiveDriverId = authenticatedDriverId || selectedDriverId;
@@ -922,6 +1022,11 @@ export const TransitProvider: React.FC<{ children: React.ReactNode }> = ({ child
   return (
     <TransitContext.Provider
       value={{
+        shared,
+        showDemoData,
+        setShowDemoData,
+        dataNow,
+        isOnline,
         drivers,
         currentDriver,
         selectedDriverId,
@@ -935,6 +1040,8 @@ export const TransitProvider: React.FC<{ children: React.ReactNode }> = ({ child
         authenticatedDriverId,
         loginDriver,
         logoutDriver,
+        villagerName,
+        rememberVillagerName,
         activateDriverOnLogin,
         toggleDriverDuty,
         toggleDriverLateShift,
@@ -945,12 +1052,19 @@ export const TransitProvider: React.FC<{ children: React.ReactNode }> = ({ child
         incrementPassengers,
         decrementPassengers,
         updateDriverPassengers,
+        confirmDriverPassengers,
+        fillDriverPassengers,
         updateDriverNote,
         resetAll,
+        resetStatus,
         isTrackingRealGPS,
         startRealGPSTracking,
         stopRealGPSTracking,
         gpsError,
+        sharingPhase,
+        sharingError,
+        startDriverSharing,
+        stopDriverSharing,
         isSimulatingGPS,
         toggleGPSSimulation,
         simulationProgress,
@@ -959,12 +1073,12 @@ export const TransitProvider: React.FC<{ children: React.ReactNode }> = ({ child
         setSimulationDirection,
         isDetourSimulated,
         toggleDetourSimulation,
-        seatRequests,
+        seatRequests: showDemoData ? seatRequests : seatRequests.filter((request) => !isDemoRequest(request)),
         requestSeat,
         acceptSeatRequest,
         declineSeatRequest,
-        tripLogs,
-        tripHistory,
+        tripLogs: showDemoData ? tripLogs : tripLogs.filter((entry) => !isDemoLog(entry)),
+        tripHistory: showDemoData ? tripHistory : tripHistory.filter((trip) => !isDemoArchive(trip)),
         addTripLogEntry,
         clearTripLog,
         archiveCurrentTrip,

@@ -2,23 +2,27 @@ import React, { useState } from 'react';
 import { useTransit } from '../context/TransitContext';
 import { Driver } from '../types';
 import { PhoneDisplay } from './PhoneDisplay';
-import { User, KeyRound, Phone, Archive, X, Check, Clock, Calendar, Users } from 'lucide-react';
+import { changedProfileFields } from '../utils/driverProfile';
+import { DriverSecurityPanel } from './DriverSecurityPanel';
+import { User, Phone, Archive, X, Check, Clock, Calendar, Users } from 'lucide-react';
 
 interface DriverProfileModalProps {
   driver: Driver;
   onClose: () => void;
+  initialTab?: 'profile' | 'history' | 'security';
 }
 
-export const DriverProfileModal: React.FC<DriverProfileModalProps> = ({ driver, onClose }) => {
-  const { updateDriverProfile, tripHistory, language } = useTransit();
+export const DriverProfileModal: React.FC<DriverProfileModalProps> = ({ driver, onClose, initialTab = 'profile' }) => {
+  const { updateDriverProfile, tripHistory, language, logoutDriver, shared } = useTransit();
   const isAr = language === 'ar';
 
   const [nameAr, setNameAr] = useState(driver.nameAr);
+  const [originalProfile] = useState(driver);
   const [nameEn, setNameEn] = useState(driver.nameEn);
   const [phone, setPhone] = useState(driver.phone);
-  const [pinCode, setPinCode] = useState(driver.pinCode);
   const [savedSuccess, setSavedSuccess] = useState(false);
-  const [activeTab, setActiveTab] = useState<'profile' | 'history'>('profile');
+  const [saveError, setSaveError] = useState(false);
+  const [activeTab, setActiveTab] = useState<'profile' | 'history' | 'security'>(initialTab);
 
   // Filter archived trips for this driver
   const myTripHistory = tripHistory.filter((t) => t.driverId === driver.id);
@@ -27,12 +31,13 @@ export const DriverProfileModal: React.FC<DriverProfileModalProps> = ({ driver, 
     e.preventDefault();
     if (!nameAr.trim() || !nameEn.trim()) return;
 
-    updateDriverProfile(driver.id, {
+    const saved = updateDriverProfile(driver.id, changedProfileFields(originalProfile, {
       nameAr: nameAr.trim(),
       nameEn: nameEn.trim(),
-      phone: phone.trim(),
-      pinCode: pinCode.trim() || '1234'
-    });
+      phone: phone.trim()
+    }));
+    setSaveError(!saved);
+    if (!saved) return;
 
     setSavedSuccess(true);
     setTimeout(() => {
@@ -43,7 +48,7 @@ export const DriverProfileModal: React.FC<DriverProfileModalProps> = ({ driver, 
 
   return (
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-950/70 backdrop-blur-xs animate-in fade-in duration-200">
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-t-3xl sm:rounded-3xl w-full max-w-md max-h-[90vh] flex flex-col shadow-2xl overflow-hidden animate-in slide-in-from-bottom duration-200">
+      <div role="dialog" aria-modal="true" aria-label={isAr ? 'ملف السائق وسجل الرحلات' : 'Driver Profile & Trips'} className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-t-3xl sm:rounded-3xl w-full max-w-md max-h-[90dvh] flex flex-col shadow-2xl overflow-hidden animate-in slide-in-from-bottom duration-200">
         {/* Header */}
         <div className="p-4 sm:p-5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
           <div className="flex items-center gap-2.5">
@@ -63,6 +68,7 @@ export const DriverProfileModal: React.FC<DriverProfileModalProps> = ({ driver, 
           <button
             type="button"
             onClick={onClose}
+            aria-label={isAr ? 'إغلاق الملف' : 'Close profile'}
             className="w-9 h-9 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 text-slate-500 dark:text-slate-400 flex items-center justify-center transition-colors tap-highlight"
           >
             <X size={18} />
@@ -101,12 +107,23 @@ export const DriverProfileModal: React.FC<DriverProfileModalProps> = ({ driver, 
               </span>
             )}
           </button>
+          <button type="button" onClick={()=>setActiveTab('security')} className={`flex-1 py-2 px-2 rounded-xl text-xs font-bold ${activeTab==='security'?'bg-white dark:bg-slate-900':'text-slate-500'}`}>
+            {isAr?'الرمز والبصمة':'PIN & unlock'}
+          </button>
         </div>
 
         {/* Modal Body */}
         <div className="p-4 sm:p-5 overflow-y-auto space-y-4">
           {activeTab === 'profile' ? (
             <form onSubmit={handleSave} className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100 dark:border-slate-800">
+                <p className="text-[11px] text-slate-500">{shared.sessionPersisted ? (isAr ? 'تم تذكر دخولك على هذا الجهاز' : 'Your login is remembered on this device') : (isAr ? 'المتصفح لا يحفظ الدخول بشكل دائم' : 'Your browser is blocking saved sign-in')}</p>
+                <button type="button" onClick={() => { onClose(); logoutDriver(); }}
+                  className="min-h-10 px-2 text-xs font-bold text-slate-600 dark:text-slate-300 underline underline-offset-4 hover:text-amber-600">
+                  {isAr ? 'تغيير السائق' : 'Switch Driver'}
+                </button>
+              </div>
+
               {/* Arabic Name */}
               <div>
                 <label className="block text-xs font-black text-slate-700 dark:text-slate-300 mb-1">
@@ -161,29 +178,8 @@ export const DriverProfileModal: React.FC<DriverProfileModalProps> = ({ driver, 
                 </p>
               </div>
 
-              {/* 4-Digit PIN */}
-              <div>
-                <label className="block text-xs font-black text-slate-700 dark:text-slate-300 mb-1">
-                  {isAr ? 'رمز الدخول السري (4 أرقام)' : '4-Digit Login PIN'}
-                </label>
-                <div className="relative">
-                  <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
-                    <KeyRound size={15} />
-                  </div>
-                  <input
-                    type="password"
-                    maxLength={6}
-                    value={pinCode}
-                    onChange={(e) => setPinCode(e.target.value)}
-                    dir="ltr"
-                    className="w-full pl-9 pr-3.5 py-2.5 rounded-2xl bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-sm font-mono font-bold text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-amber-500"
-                  />
-                </div>
-                <p className="text-[11px] text-slate-400 mt-1">
-                  {isAr ? 'الرمز الافتراضي لجميع السائقين هو 1234' : 'Default driver PIN is 1234'}
-                </p>
-              </div>
 
+              {saveError && <p role="alert" className="text-xs font-bold text-rose-600">{isAr ? 'تعذر الحفظ. تحقق من الاسم ورقم واتساب.' : 'Could not save. Check the name and WhatsApp number.'}</p>}
               {/* Save Button */}
               <button
                 type="submit"
@@ -200,7 +196,7 @@ export const DriverProfileModal: React.FC<DriverProfileModalProps> = ({ driver, 
                 )}
               </button>
             </form>
-          ) : (
+          ) : activeTab==='security' ? <DriverSecurityPanel /> : (
             /* Trip History Archive */
             <div className="space-y-3">
               {myTripHistory.length === 0 ? (

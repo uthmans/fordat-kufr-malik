@@ -29,27 +29,31 @@ export const GPSSimulatorPanel: React.FC = () => {
     isDetourSimulated,
     toggleDetourSimulation,
     language,
-    currentDriver
+    currentDriver,
+    authenticatedDriverId,
+    isAdminAuthenticated
   } = useTransit();
 
   const isAr = language === 'ar';
 
+  if (!isAdminAuthenticated) return null;
+
   return (
     <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-5 shadow-xs space-y-4">
       {/* Title */}
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2">
           <div className="w-8 h-8 rounded-xl bg-blue-500/15 text-blue-600 dark:text-blue-400 flex items-center justify-center font-bold">
             <Radio size={18} className={isSimulatingGPS || isTrackingRealGPS ? 'animate-pulse' : ''} />
           </div>
           <div>
             <h3 className="font-extrabold text-sm text-slate-900 dark:text-slate-100">
-              {isAr ? 'محاكاة وإدارة نظام GPS المباشر' : 'GPS Tracking & Simulation Lab'}
+              {isAdminAuthenticated ? (isAr ? 'مختبر المحاكاة وGPS' : 'GPS Tracking & Simulation Lab') : (isAr ? 'موقع هاتف السائق' : 'Driver phone location')}
             </h3>
             <p className="text-[11px] text-slate-500">
-              {isAr
+              {isAdminAuthenticated ? (isAr
                 ? 'اختبار الحركة التلقائية بين كفر مالك ورام الله وكشف التحويلات'
-                : 'Test auto-location progression & detour detection across tabs'}
+                : 'Test auto-location progression & detour detection across tabs') : (isAr ? 'استخدم موقع الهاتف الحقيقي' : 'Use the phone’s real location')}
             </p>
           </div>
         </div>
@@ -57,8 +61,9 @@ export const GPSSimulatorPanel: React.FC = () => {
         {/* Real GPS Toggle button */}
         <button
           type="button"
+          disabled={!authenticatedDriverId}
           onClick={() => (isTrackingRealGPS ? stopRealGPSTracking() : startRealGPSTracking())}
-          className={`py-1.5 px-3 rounded-xl text-xs font-black flex items-center gap-1.5 transition-all tap-highlight ${
+          className={`py-1.5 px-3 rounded-xl text-xs font-black flex items-center gap-1.5 transition-all tap-highlight disabled:opacity-50 disabled:cursor-not-allowed ${
             isTrackingRealGPS
               ? 'bg-emerald-600 text-white ring-2 ring-emerald-400'
               : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200'
@@ -73,6 +78,12 @@ export const GPSSimulatorPanel: React.FC = () => {
         </button>
       </div>
 
+      <p className="text-xs text-slate-500 dark:text-slate-400">
+        {authenticatedDriverId && currentDriver
+          ? (isAr ? `GPS الهاتف يحدث موقع ${currentDriver.nameAr} فقط` : `Phone GPS updates ${currentDriver.nameEn} only`)
+          : (isAr ? 'سجل دخولك كسائق لتشغيل GPS الهاتف' : 'Sign in as a driver to use phone GPS')}
+      </p>
+
       {gpsError && (
         <div className="p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 text-xs flex items-center gap-2">
           <AlertTriangle size={15} className="shrink-0" />
@@ -81,7 +92,7 @@ export const GPSSimulatorPanel: React.FC = () => {
       )}
 
       {/* Simulation Controls Strip */}
-      <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700/80 space-y-4">
+      {isAdminAuthenticated && <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700/80 space-y-4">
         {/* Play/Pause + Direction Controls */}
         <div className="flex items-center justify-between gap-2 flex-wrap">
           <button
@@ -186,7 +197,7 @@ export const GPSSimulatorPanel: React.FC = () => {
             </span>
           </div>
         </div>
-      </div>
+      </div>}
     </div>
   );
 };

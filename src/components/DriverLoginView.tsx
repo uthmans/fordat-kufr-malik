@@ -1,35 +1,47 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useTransit } from '../context/TransitContext';
 import { PhoneDisplay } from './PhoneDisplay';
-import { AdminPortal } from './AdminPortal';
-import { KeyRound, AlertCircle, ShieldCheck, UserCheck, Shield } from 'lucide-react';
+import { KeyRound, AlertCircle } from 'lucide-react';
+import { supportsDeviceUnlock } from '../utils/deviceUnlock';
 
 export const DriverLoginView: React.FC = () => {
-  const { drivers, loginDriver, language } = useTransit();
+  const { drivers, shared, language } = useTransit();
   const isAr = language === 'ar';
 
   const [selectedDriverId, setSelectedDriverId] = useState(drivers[0]?.id || 'driver-1');
   const [pin, setPin] = useState('');
   const [error, setError] = useState<string | null>(null);
-  const [showAdminPortal, setShowAdminPortal] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);
+  const [deviceUnlock,setDeviceUnlock]=useState(false);
+  useEffect(()=>{let active=true;void supportsDeviceUnlock().then(value=>{if(active)setDeviceUnlock(value);});return()=>{active=false;};},[]);
 
   const selectedDriver = drivers.find((d) => d.id === selectedDriverId) || drivers[0];
   const driverDisplayName = isAr ? selectedDriver.nameAr : selectedDriver.nameEn;
+  const pinLength = 8;
 
   const handlePinDigit = (digit: string) => {
-    if (pin.length < 4) {
+    if (busyRef.current) return;
+    if (pin.length < pinLength) {
       const nextPin = pin + digit;
       setPin(nextPin);
       setError(null);
-      if (nextPin.length === 4) {
-        // Auto submit
-        const success = loginDriver(selectedDriverId, nextPin);
-        if (!success) {
-          setError(isAr ? 'رمز الدخول غير صحيح' : 'Incorrect PIN code');
-          setTimeout(() => setPin(''), 600);
-        }
-      }
     }
+  };
+  const submit = (device = false) => {
+      if(busyRef.current || (!device && pin.length<6)) return;
+        busyRef.current = true; setBusy(true);
+        void shared.signInCode(selectedDriverId, pin, device).then(result => {
+          if (!result.ok) {
+            setError(result.error === 'rate_limited'
+              ? (isAr ? 'محاولات كثيرة. انتظر 15 دقيقة ثم حاول مجدداً.' : 'Too many attempts. Wait 15 minutes and try again.')
+              : result.error === 'unavailable'
+              ? (isAr ? 'تعذر التحقق. تحقق من الإنترنت وحاول مجدداً.' : 'Could not verify. Check your connection and try again.')
+              : (isAr ? 'رمز الدخول غير صحيح أو غير مفعل. راجع المسؤول.' : 'Incorrect or inactive access code. Ask the administrator.'));
+            if(device) setError(isAr?'تعذر فتح الملف بقفل الهاتف. استخدم الرمز أولاً وفعّل الميزة من ملفك.':'Could not unlock. Use your PIN first and enable device unlock in your profile.');
+          }
+          setPin('');
+        }).finally(() => { busyRef.current = false; setBusy(false); });
   };
 
   const handleBackspace = () => {
@@ -37,14 +49,6 @@ export const DriverLoginView: React.FC = () => {
     setError(null);
   };
 
-  const handleQuickLogin = (driverId: string, driverPin: string) => {
-    setSelectedDriverId(driverId);
-    loginDriver(driverId, driverPin);
-  };
-
-  if (showAdminPortal) {
-    return <AdminPortal onClose={() => setShowAdminPortal(false)} />;
-  }
 
   return (
     <div className="space-y-4 animate-in fade-in duration-200">
@@ -58,10 +62,15 @@ export const DriverLoginView: React.FC = () => {
         </h2>
         <p className="text-xs text-slate-500 max-w-xs mx-auto">
           {isAr
-            ? 'اختر اسمك من قائمة سائقي كفر مالك وأدخل رمز PIN السريع'
-            : 'Select your driver profile and enter your 4-digit PIN'}
+            ? 'اختر اسمك وأدخل رمزك (6–8 أرقام)، ثم اضغط دخول.'
+            : 'Choose your name, enter your 6–8 digit PIN, then tap Sign in.'}
         </p>
+        <p className="text-[11px] text-slate-400">{isAr ? 'سنتذكر دخولك على هذا الهاتف حتى تغيّر السائق أو تنتهي الجلسة.' : 'Stay signed in on this phone until you switch drivers or the session expires.'}</p>
       </div>
+
+      {deviceUnlock && <button type="button" disabled={busy} onClick={()=>submit(true)} className="w-full min-h-14 p-3 rounded-2xl bg-emerald-600 text-white font-bold disabled:opacity-50">
+        {isAr?'الدخول ببصمة أو قفل الهاتف':'Unlock with your phone'}
+      </button>}
 
       {/* Driver Selection Grid - 8 Drivers */}
       <div className="space-y-2">
@@ -82,6 +91,7 @@ export const DriverLoginView: React.FC = () => {
               <button
                 key={d.id}
                 type="button"
+                disabled={busy}
                 onClick={() => {
                   setSelectedDriverId(d.id);
                   setPin('');
@@ -95,8 +105,8 @@ export const DriverLoginView: React.FC = () => {
               >
                 <div className="text-xs font-black truncate">{displayName}</div>
                 <div className="text-[10px] opacity-80 mt-1 flex items-center justify-center gap-1 font-mono">
-                  <span className={`w-1.5 h-1.5 rounded-full ${d.isOnDuty ? 'bg-emerald-600' : 'bg-slate-400'}`} />
-                  <span>{d.isOnDuty ? (isAr ? 'متاح' : 'On Duty') : (isAr ? 'عطلة' : 'Off')}</span>
+                  <span className={`w-1.5 h-1.5 rounded-full ${d.gpsMode === 'live' && d.isOnDuty ? 'bg-emerald-600' : 'bg-slate-400'}`} />
+                  <span>{d.gpsMode !== 'live' ? (isAr ? 'الحالة غير مؤكدة' : 'Status unconfirmed') : d.isOnDuty ? (isAr ? 'متاح' : 'On Duty') : (isAr ? 'عطلة' : 'Off')}</span>
                 </div>
               </button>
             );
@@ -110,10 +120,10 @@ export const DriverLoginView: React.FC = () => {
           <span className="text-xs font-bold text-slate-600 dark:text-slate-300">
             {isAr
               ? `رمز الدخول لـ (${driverDisplayName}):`
-              : `4-Digit PIN for (${driverDisplayName}):`}
+              : `PIN for (${driverDisplayName}):`}
           </span>
-          <div className="flex justify-center gap-3 py-2">
-            {[0, 1, 2, 3].map((idx) => (
+          <div dir="ltr" className="flex justify-center gap-2 py-2" aria-label={isAr ? 'رمز الدخول مخفي' : 'Access code hidden'}>
+            {Array.from({ length: Math.max(6,pin.length) }, (_, idx) => idx).map((idx) => (
               <div
                 key={idx}
                 className={`w-4 h-4 rounded-full border-2 transition-all ${
@@ -125,19 +135,21 @@ export const DriverLoginView: React.FC = () => {
             ))}
           </div>
           {error && (
-            <p className="text-xs text-rose-600 font-bold flex items-center justify-center gap-1">
+            <p role="alert" className="text-xs text-rose-600 font-bold flex items-center justify-center gap-1">
               <AlertCircle size={13} />
               <span>{error}</span>
             </p>
           )}
+          {busy && <p role="status" className="text-xs font-bold">{isAr ? 'جارٍ التحقق…' : 'Verifying…'}</p>}
         </div>
 
         {/* Tactile Numeric Keypad */}
-        <div className="grid grid-cols-3 gap-2 max-w-xs mx-auto">
+        <div dir="ltr" className="grid grid-cols-3 gap-2 max-w-xs mx-auto">
           {['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((digit) => (
             <button
               key={digit}
               type="button"
+              disabled={busy}
               onClick={() => handlePinDigit(digit)}
               className="h-13 rounded-2xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 active:scale-95 font-mono text-xl font-black text-slate-900 dark:text-slate-100 shadow-xs transition-all tap-highlight"
             >
@@ -147,6 +159,7 @@ export const DriverLoginView: React.FC = () => {
           <button
             type="button"
             onClick={() => setPin('')}
+            disabled={busy}
             className="h-13 rounded-2xl bg-slate-200/80 dark:bg-slate-800/80 hover:bg-slate-300 text-xs font-bold text-slate-600 dark:text-slate-300 tap-highlight"
           >
             {isAr ? 'مسح' : 'Clear'}
@@ -154,6 +167,7 @@ export const DriverLoginView: React.FC = () => {
           <button
             type="button"
             onClick={() => handlePinDigit('0')}
+            disabled={busy}
             className="h-13 rounded-2xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 active:scale-95 font-mono text-xl font-black text-slate-900 dark:text-slate-100 shadow-xs tap-highlight"
           >
             0
@@ -161,38 +175,20 @@ export const DriverLoginView: React.FC = () => {
           <button
             type="button"
             onClick={handleBackspace}
+            disabled={busy}
             className="h-13 rounded-2xl bg-slate-200/80 dark:bg-slate-800/80 hover:bg-slate-300 text-xs font-bold text-slate-600 dark:text-slate-300 tap-highlight"
           >
             ⌫
           </button>
         </div>
 
-        {/* 1-Tap Quick Access Helper */}
+        <button type="button" disabled={busy || pin.length<6} onClick={()=>submit()} className="w-full min-h-12 p-3 rounded-xl bg-amber-500 text-slate-950 font-black disabled:opacity-50">
+          {isAr?'دخول':'Sign in'}
+        </button>
+        {/* Profile recovery remains available through the admin portal. */}
         <div className="pt-2 border-t border-slate-100 dark:border-slate-800 text-center space-y-2">
-          <button
-            type="button"
-            onClick={() => handleQuickLogin(selectedDriver.id, selectedDriver.pinCode)}
-            className="w-full py-2.5 px-4 rounded-xl bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/30 text-amber-900 dark:text-amber-300 border border-amber-200 dark:border-amber-800/60 text-xs font-extrabold flex items-center justify-center gap-1.5 transition-colors tap-highlight"
-          >
-            <ShieldCheck size={15} />
-            <span>
-              {isAr
-                ? `⚡ دخول مباشر كـ (${driverDisplayName})`
-                : `⚡ Quick Access as (${driverDisplayName})`}
-            </span>
-          </button>
-
           <div className="flex items-center justify-between text-[11px] text-slate-400 px-1 pt-1">
-            <span>{isAr ? 'الرمز الافتراضي: 1234' : 'Default PIN: 1234'}</span>
-            {/* Admin Portal Gateway */}
-            <button
-              type="button"
-              onClick={() => setShowAdminPortal(true)}
-              className="text-slate-600 dark:text-slate-300 hover:text-amber-600 font-bold flex items-center gap-1 transition-colors"
-            >
-              <Shield size={12} className="text-amber-500" />
-              <span>{isAr ? 'بوابة الإدارة (9999)' : 'Admin Portal (9999)'}</span>
-            </button>
+            <span>{isAr ? 'نسيت الرمز؟ راجع المسؤول.' : 'Forgot your code? Ask the administrator.'}</span>
           </div>
         </div>
       </div>
