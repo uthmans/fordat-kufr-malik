@@ -7,16 +7,16 @@ import { RouteVisualizer } from './RouteVisualizer';
 import { PWAInstallBanner } from './PWAInstallBanner';
 import { PreparedReservation, ReservationHandoff } from '../utils/reservationHandoff';
 import { hasRecentGPS, hasConfirmedSeats, isDemoDriver } from '../utils/dataFreshness';
-import { hasLastSharedLocation, hasRecentSharedReport, isSharedDriverActive } from '../utils/sharedAvailability';
+import { hasLastSharedLocation, hasRecentSharedReport, isSharedDriverActive, onServerClock } from '../utils/sharedAvailability';
 import { MessageSquare, X } from 'lucide-react';
 
 export const VillagerView: React.FC = () => {
   const { drivers: localDrivers, shared, language, setSelectedDriverId, requestSeat, villagerName, showDemoData, dataNow: refreshTime } = useTransit();
-  const dataNow = Math.max(refreshTime, Date.now());
+  const dataNow = Math.max(refreshTime, Date.now()) + (showDemoData ? 0 : shared.clockOffset);
   // Local cached/demo GPS must never impersonate an update from another phone.
   const drivers = showDemoData ? localDrivers : localDrivers.map(driver => {
     const row = shared.rows.find(row => row.driver_id === driver.id);
-    return row ? { ...driver, ...row.snapshot } : { ...driver, gpsMode: 'idle' as const,
+    return row ? { ...driver, ...onServerClock(row) } : { ...driver, gpsMode: 'idle' as const,
       isOnDuty: false, seatCountUpdatedAt: undefined, currentLocation: { lat: 0, lng: 0, timestamp: 0 } };
   });
   const [filterDirection, setFilterDirection] = useState<TripDirection>('all');
@@ -172,7 +172,7 @@ export const VillagerView: React.FC = () => {
                 type="button"
                 aria-label={isAr ? 'إغلاق الحجز' : 'Close reservation'}
                 onClick={() => setRequestingForDriver(null)}
-                className="p-1.5 rounded-full text-slate-400 hover:text-slate-600 bg-slate-100 dark:bg-slate-800"
+                className="min-w-11 min-h-11 inline-flex items-center justify-center rounded-full text-slate-400 hover:text-slate-600 bg-slate-100 dark:bg-slate-800"
               >
                 <X size={16} />
               </button>

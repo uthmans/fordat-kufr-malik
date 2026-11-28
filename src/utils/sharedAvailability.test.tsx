@@ -5,7 +5,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { INITIAL_DRIVERS } from '../data/initialDrivers';
 import { toPublicDriver, type SharedDriverRow } from './sharedDriver';
 import { GPS_FRESH_MS } from './dataFreshness';
-import { hasRecentSharedReport, isSharedDriverActive, publicationState, type PublicationState } from './sharedAvailability';
+import { hasRecentSharedReport, isSharedDriverActive, onServerClock, publicationState, type PublicationState } from './sharedAvailability';
 import { PublicationStatus } from '../components/PublicationStatus';
 
 const now = 1_800_000_000_000;
@@ -22,9 +22,23 @@ test('public availability needs both a recent server report and real recent GPS'
     assert.equal(isSharedDriverActive({ ...row, received_at }, now), false);
   }
   for (const snapshot of [{ ...row.snapshot, isOnDuty: false }, { ...row.snapshot, gpsMode: 'simulation' as const },
-    { ...row.snapshot, currentLocation: { ...driver.currentLocation, timestamp: now - GPS_FRESH_MS } }]) {
+    { ...row.snapshot, currentLocation: { lat: 0, lng: 0, timestamp: 0 } }]) {
     assert.equal(isSharedDriverActive({ ...row, snapshot }, now), false);
   }
+});
+
+test('a driver phone clock set ten minutes wrong does not hide an active driver', () => {
+  for (const skew of [-600_000, 600_000]) {
+    const snapshot = { ...row.snapshot, currentLocation: { ...driver.currentLocation, timestamp: now + skew } };
+    assert.equal(isSharedDriverActive({ ...row, snapshot }, now), true);
+    assert.equal(onServerClock({ ...row, snapshot }).currentLocation.timestamp, Date.parse(row.received_at));
+  }
+});
+
+test('the published row is judged on server time when this phone clock is off', () => {
+  const ahead = now + 600_000;
+  assert.equal(publicationState({ ...input, driver: { ...driver, currentLocation: { ...driver.currentLocation, timestamp: ahead - 1000 } }, now: ahead }), 'stale');
+  assert.equal(publicationState({ ...input, driver: { ...driver, currentLocation: { ...driver.currentLocation, timestamp: ahead - 1000 } }, now: ahead, serverNow: now }), 'live');
 });
 
 test('sharing being enabled is not confirmation that a new update was published', () => {

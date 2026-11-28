@@ -408,7 +408,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onClose }) => {
               <button
                 type="button"
                 onClick={() => setEditingDriver(null)}
-                className="w-8 h-8 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-500 flex items-center justify-center"
+                className="w-11 h-11 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-500 flex items-center justify-center"
               >
                 <X size={16} />
               </button>

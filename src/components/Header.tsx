@@ -7,7 +7,7 @@ export const Header: React.FC = () => {
   const isAr = language === 'ar';
 
   return (
-    <header className="sticky top-0 z-30 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-b border-slate-200 dark:border-slate-800 transition-colors select-none shrink-0">
+    <header className="sticky top-0 z-30 pt-[env(safe-area-inset-top)] bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-b border-slate-200 dark:border-slate-800 transition-colors select-none shrink-0">
       <div className="max-w-lg mx-auto px-4 py-2.5 flex items-center justify-between gap-3">
         {/* Brand identity */}
         <div className="flex items-center gap-2 min-w-0">

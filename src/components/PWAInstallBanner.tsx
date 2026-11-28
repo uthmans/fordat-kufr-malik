@@ -61,7 +61,7 @@ export const PWAInstallBanner: React.FC = () => {
 
           <button
             onClick={() => setDismissed(true)}
-            className="p-1 rounded-full text-slate-800 hover:text-slate-950 hover:bg-amber-400"
+            className="min-w-11 min-h-11 inline-flex items-center justify-center rounded-full text-slate-800 hover:text-slate-950 hover:bg-amber-400"
             aria-label="Dismiss banner"
           >
             <X size={15} />
@@ -79,7 +79,7 @@ export const PWAInstallBanner: React.FC = () => {
               </h3>
               <button
                 onClick={() => setShowIOSGuide(false)}
-                className="p-1 rounded-full text-slate-400 hover:text-slate-600 bg-slate-100 dark:bg-slate-800"
+                className="min-w-11 min-h-11 inline-flex items-center justify-center rounded-full text-slate-400 hover:text-slate-600 bg-slate-100 dark:bg-slate-800"
               >
                 <X size={16} />
               </button>

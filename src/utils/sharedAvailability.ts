@@ -2,6 +2,9 @@ import type { Driver } from '../types';
 import type { PublicDriver, SharedDriverRow } from './sharedDriver';
 import { GPS_FRESH_MS, hasRecentGPS } from './dataFreshness';
 
+// Reports from other phones are judged by the server's received_at, never by that phone's clock:
+// a driver whose clock is set a few minutes wrong must still appear. The publisher only sends
+// fixes under GPS_FRESH_MS old, so received_at also bounds the age of the location.
 export function hasRecentSharedReport(row: SharedDriverRow | undefined, now: number): boolean {
   if (!row) return false;
   const received = Date.parse(row.received_at);
@@ -9,7 +12,8 @@ export function hasRecentSharedReport(row: SharedDriverRow | undefined, now: num
 }
 
 export function isSharedDriverActive(row: SharedDriverRow | undefined, now: number): boolean {
-  return !!row && hasRecentSharedReport(row, now) && row.snapshot.isOnDuty && hasRecentGPS(row.snapshot as Driver, now);
+  return !!row && hasRecentSharedReport(row, now) && row.snapshot.isOnDuty &&
+    row.snapshot.gpsMode === 'live' && row.snapshot.currentLocation.timestamp > 0;
 }
 
 // A last report is history, never evidence of current duty or availability.
@@ -18,8 +22,16 @@ export function hasLastSharedLocation(row: SharedDriverRow | undefined, now: num
   if (!row || !row.snapshot.isOnDuty || row.snapshot.gpsMode !== 'live') return false;
   const timestamp = row.snapshot.currentLocation.timestamp;
   const received = Date.parse(row.received_at);
-  return Number.isFinite(timestamp) && timestamp > 0 && timestamp <= now &&
+  return Number.isFinite(timestamp) && timestamp > 0 &&
     Number.isFinite(received) && received > 0 && received <= now;
+}
+
+// Show another phone's location on the server's clock (see hasRecentSharedReport).
+export function onServerClock(row: SharedDriverRow): PublicDriver {
+  const location = row.snapshot.currentLocation;
+  return location.timestamp > 0
+    ? { ...row.snapshot, currentLocation: { ...location, timestamp: Date.parse(row.received_at) } }
+    : row.snapshot;
 }
 
 export function formatLastSeen(timestamp: number, now: number, isAr: boolean): string {
@@ -41,15 +53,17 @@ function operations(driver: Driver | PublicDriver) {
 }
 
 export function publicationState(input: { driver: Driver; row?: SharedDriverRow; sharing: boolean;
-  online: boolean; gpsError: boolean; recovering?: boolean; lastPublished: string | null; now: number }): PublicationState {
+  online: boolean; gpsError: boolean; recovering?: boolean; lastPublished: string | null; now: number;
+  /** Server time, for judging the published row; defaults to now. */ serverNow?: number }): PublicationState {
   const { driver, row, sharing, online, gpsError, lastPublished, now } = input;
+  const serverNow = input.serverNow ?? now;
   if (!sharing) return 'stopped';
   if (!online) return 'offline';
   if (gpsError) return 'gps_error';
   if (input.recovering) return 'recovering';
   if (!row || row.driver_id !== driver.id || !lastPublished || lastPublished !== row.received_at) return 'waiting';
-  if (!hasRecentSharedReport(row, now)) return 'stale';
+  if (!hasRecentSharedReport(row, serverNow)) return 'stale';
   if (operations(driver) !== operations(row.snapshot)) return 'pending';
   if (!driver.isOnDuty) return 'off_duty';
-  return hasRecentGPS(driver, now) && isSharedDriverActive(row, now) ? 'live' : 'stale';
+  return hasRecentGPS(driver, now) && isSharedDriverActive(row, serverNow) ? 'live' : 'stale';
 }
