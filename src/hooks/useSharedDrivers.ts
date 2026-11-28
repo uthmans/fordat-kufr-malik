@@ -30,6 +30,8 @@ export function useSharedDrivers(drivers: Driver[], localDriverId: string | null
   const [recovering, setRecovering] = useState(false);
   const [lastPublished, setLastPublished] = useState<string | null>(null);
   const [sharingConflict, setSharingConflict] = useState<SharingConflict | null>(null);
+  // Server time minus this phone's time, so a wrongly set phone clock cannot hide drivers.
+  const [clockOffset, setClockOffset] = useState(0);
   const latest = useRef({ drivers, localDriverId, adoptOwner, onIdentity });
   latest.current = { drivers, localDriverId, adoptOwner, onIdentity };
   const codeSession = useRef<DriverCodeSession | null>(null);
@@ -44,6 +46,12 @@ export function useSharedDrivers(drivers: Driver[], localDriverId: string | null
 
   function acceptRows(incoming: unknown) {
     setRows(current => mergeSharedDriverRows(current, incoming) ?? current);
+  }
+  // A row that was just written gives the server's current time. Older rows from a full read
+  // can only show that this phone is behind the server.
+  function observeServerTime(receivedAt: string, justWritten: boolean) {
+    const skew = Date.parse(receivedAt) - Date.now();
+    if (Number.isFinite(skew)) setClockOffset(current => justWritten ? skew : Math.max(current, skew));
   }
 
   useEffect(() => {
@@ -70,6 +78,7 @@ export function useSharedDrivers(drivers: Driver[], localDriverId: string | null
         // This is a full authoritative read, so records deleted while offline
         // must not survive indefinitely as last-seen entries.
         setRows(current => mergeSharedDriverRows(current.filter(row => incoming.some(next => next.driver_id === row.driver_id)), incoming) ?? current);
+        for (const row of incoming) observeServerTime(row.received_at, false);
         feedHealthy = true; lastRead = Date.now();
         setStatus('connected');
       } catch { feedHealthy = false; if (alive.current) setStatus('error'); }
@@ -90,7 +99,9 @@ export function useSharedDrivers(drivers: Driver[], localDriverId: string | null
         if (!alive.current || !visible() || generation !== readerGeneration) return;
         // Deletion/reassignment is an administrative action: fetch authoritative state.
         if (payload.eventType === 'DELETE') { setRows([]); void refresh(); }
-        else if (readSharedDriverRow(payload.new)) acceptRows([payload.new]);
+        else if (readSharedDriverRow(payload.new)) {
+          acceptRows([payload.new]); observeServerTime((payload.new as SharedDriverRow).received_at, true);
+        }
         else setStatus('error');
       }).subscribe(result => {
         if (!alive.current || !visible() || generation !== readerGeneration) return;
@@ -104,7 +115,7 @@ export function useSharedDrivers(drivers: Driver[], localDriverId: string | null
           !codeSession.current!.read()) throw new PublicationError('invalid_session');
       if (!navigator.onLine) throw new PublicationError('retryable');
       return codeSession.current!.publish(snapshot, revision, signal);
-    }, row => { if (alive.current) { acceptRows([row]); setLastPublished(row.received_at); } },
+    }, row => { if (alive.current) { acceptRows([row]); setLastPublished(row.received_at); observeServerTime(row.received_at, true); } },
     error => { if (alive.current) {
       setSharing(false); setPublishError(true);
       if (error instanceof PublicationError && error.kind === 'conflict' && error.row) {
@@ -261,6 +272,6 @@ export function useSharedDrivers(drivers: Driver[], localDriverId: string | null
   };
   const enrollDevice = (code: string) => codeSession.current!.enrollDevice(code,createDeviceKey);
   const removeDeviceUnlock = () => codeSession.current!.removeDeviceUnlock();
-  return { rows, status, ownerId, hasAccount, sharing, publishError, recovering, lastPublished, restoring, sessionPersisted, sharingConflict,
+  return { rows, clockOffset, status, ownerId, hasAccount, sharing, publishError, recovering, lastPublished, restoring, sessionPersisted, sharingConflict,
     startSharing, stopSharing, signInCode, signOut, changePin, enrollDevice, removeDeviceUnlock };
 }

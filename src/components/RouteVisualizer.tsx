@@ -92,7 +92,7 @@ export const RouteVisualizer: React.FC<RouteVisualizerProps> = ({ drivers, langu
                 : 'bg-white dark:bg-slate-700 border-slate-400 dark:border-slate-500';
               return (
                 <div key={node.id} className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2"
-                  style={{ left: pct + '%' }} title={(isAr ? node.nameAr : node.nameEn) + ' (' + node.distanceKmFromStart + ' km)'}>
+                  style={{ left: pct + '%' }} title={(isAr ? node.nameAr : node.nameEn) + ' (' + node.distanceKmFromStart + (isAr ? ' كم)' : ' km)')}>
                   <div className={'w-3.5 h-3.5 rounded-full border-2 ' + color} />
                 </div>
               );
