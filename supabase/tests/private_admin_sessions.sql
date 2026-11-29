@@ -27,7 +27,12 @@ do $$ declare result jsonb; admin_token text; i integer; begin
   if result->>'error'<>'invalid_session' then raise exception 'Driver session used as admin'; end if;
   result:=public.transit_admin_gateway('restore',p_token=>admin_token);
   if result->>'role'<>'admin' or result ? 'token' then raise exception 'Admin restoration failed'; end if;
-  for i in 1..5 loop result:=public.transit_admin_gateway('login','000000000000',null,lpad(i::text,64,'0')); end loop;
+  -- One place cannot lock the administrator out.
+  for i in 1..11 loop result:=public.transit_admin_gateway('login','000000000000',null,repeat('9',64)); end loop;
+  if result->>'error'<>'rate_limited' then raise exception 'Admin per-place limit missing'; end if;
+  result:=public.transit_admin_gateway('login','835274916203',null,repeat('8',64));
+  if result->>'role' is distinct from 'admin' then raise exception 'One place locked the administrator out'; end if;
+  for i in 1..50 loop result:=public.transit_admin_gateway('login','000000000000',null,lpad(i::text,64,'0')); end loop;
   if result->>'error'<>'rate_limited' then raise exception 'Admin lockout missing'; end if;
   result:=public.transit_admin_gateway('login','835274916203',null,repeat('b',64));
   if result->>'error'<>'rate_limited' then raise exception 'Changed source bypassed lock'; end if;

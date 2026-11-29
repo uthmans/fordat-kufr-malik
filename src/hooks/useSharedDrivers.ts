@@ -271,7 +271,7 @@ export function useSharedDrivers(drivers: Driver[], localDriverId: string | null
     return error;
   };
   const enrollDevice = (code: string) => codeSession.current!.enrollDevice(code,createDeviceKey);
-  const removeDeviceUnlock = () => codeSession.current!.removeDeviceUnlock();
+  const removeDeviceUnlock = (code: string) => codeSession.current!.removeDeviceUnlock(code);
   return { rows, clockOffset, status, ownerId, hasAccount, sharing, publishError, recovering, lastPublished, restoring, sessionPersisted, sharingConflict,
     startSharing, stopSharing, signInCode, signOut, changePin, enrollDevice, removeDeviceUnlock };
 }

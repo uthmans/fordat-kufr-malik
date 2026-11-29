@@ -16,7 +16,7 @@ export function DriverSecurityPanel() {
     }
     busyRef.current=true;setBusy(true);setMessage('');
     try {
-      const result=action==='pin'?await shared.changePin(current,next):action==='enroll'?await shared.enrollDevice(current):await shared.removeDeviceUnlock();
+      const result=action==='pin'?await shared.changePin(current,next):action==='enroll'?await shared.enrollDevice(current):await shared.removeDeviceUnlock(current);
       setError(!!result);
       if(result) setMessage(result==='invalid_code' ? (isAr?'تحقق من رمزك الحالي. إذا نسيته، ادخل ببصمة الهاتف أو راجع المسؤول.':'Check your current PIN. If forgotten, sign in with device unlock or ask the administrator.')
         : result==='rate_limited' ? (isAr?'محاولات كثيرة. انتظر 15 دقيقة.':'Too many attempts. Wait 15 minutes.')
