@@ -193,8 +193,8 @@ String errorMessage(AppController c, String code) => switch (code) {
     'Check your PIN (6–8 digits).',
   ),
   'rate_limited' => c.t(
-    'محاولات كثيرة. انتظر 15 دقيقة.',
-    'Too many attempts. Wait 15 minutes.',
+    'محاولات كثيرة. انتظر مدة تصل إلى ساعة.',
+    'Too many attempts. Wait up to an hour.',
   ),
   'invalid_session' => c.t(
     'انتهت صلاحية الدخول. أدخل رمزك مجدداً.',

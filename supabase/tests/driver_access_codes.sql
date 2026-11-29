@@ -96,7 +96,15 @@ begin
   response := public.transit_driver_gateway('restore', p_token=>replacement_token);
   if response->>'error' <> 'invalid_session' then raise exception 'Code rotation did not invalidate session'; end if;
 
-  for i in 1..5 loop
+  -- One place cannot lock a driver out: its 9th try is refused, but the driver still signs in elsewhere.
+  for i in 1..9 loop
+    response := public.transit_driver_gateway('login','driver-2','00000000',null,repeat('9',64));
+  end loop;
+  if response->>'error' <> 'rate_limited' then raise exception 'Per-place limit missing'; end if;
+  response := public.transit_driver_gateway('login','driver-2','65837294',null,repeat('8',64));
+  if response->>'ok' is distinct from 'true' then raise exception 'One place locked the driver out'; end if;
+  -- Rotating places still reaches the driver-wide lock.
+  for i in 1..20 loop
     response := public.transit_driver_gateway('login','driver-2','00000000',null,lpad(i::text,64,'0'));
   end loop;
   if response->>'error' <> 'rate_limited' then raise exception 'Per-driver lock missing'; end if;
@@ -110,8 +118,15 @@ begin
   update private_transit.driver_sessions set expires_at=now()-interval '1 second' where driver_id='driver-2';
   response := public.transit_driver_gateway('restore', p_token=>second_token);
   if response->>'error' <> 'invalid_session' then raise exception 'Expired session accepted'; end if;
+  -- Failures older than the one-hour window stop counting toward the lock.
+  for i in 1..19 loop
+    response := public.transit_driver_gateway('login','driver-1','00000000',null,lpad(i::text,64,'7'));
+  end loop;
+  update private_transit.driver_credentials set failed_window_start=now()-interval '61 minutes' where driver_id='driver-1';
+  response := public.transit_driver_gateway('login','driver-1','00000000',null,repeat('6',64));
+  if response->>'error' is distinct from 'invalid_code' then raise exception 'Old failures still counted'; end if;
   for i in 1..31 loop
-    response := public.transit_driver_gateway('login','driver-3','00000000',null,repeat('c',64));
+    response := public.transit_driver_gateway('login','driver-'||(i%8+1),'00000000',null,repeat('c',64));
   end loop;
   if response->>'error' <> 'rate_limited' then raise exception 'Source rate limit missing'; end if;
 end $$;

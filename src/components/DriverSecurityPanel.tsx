@@ -16,10 +16,10 @@ export function DriverSecurityPanel() {
     }
     busyRef.current=true;setBusy(true);setMessage('');
     try {
-      const result=action==='pin'?await shared.changePin(current,next):action==='enroll'?await shared.enrollDevice(current):await shared.removeDeviceUnlock();
+      const result=action==='pin'?await shared.changePin(current,next):action==='enroll'?await shared.enrollDevice(current):await shared.removeDeviceUnlock(current);
       setError(!!result);
       if(result) setMessage(result==='invalid_code' ? (isAr?'تحقق من رمزك الحالي. إذا نسيته، ادخل ببصمة الهاتف أو راجع المسؤول.':'Check your current PIN. If forgotten, sign in with device unlock or ask the administrator.')
-        : result==='rate_limited' ? (isAr?'محاولات كثيرة. انتظر 15 دقيقة.':'Too many attempts. Wait 15 minutes.')
+        : result==='rate_limited' ? (isAr?'محاولات كثيرة. انتظر مدة تصل إلى ساعة.':'Too many attempts. Wait up to an hour.')
         : result==='cancelled' ? (isAr?'تم الإلغاء أو تعذر فتح قفل الهاتف. يمكنك المحاولة مجدداً.':'Cancelled or device unlock unavailable. You can try again.')
         : (isAr?'تعذر إتمام العملية. تحقق من الإنترنت ودخولك وحاول مجدداً.':'Could not complete this. Check internet and sign-in, then retry.'));
       else {
@@ -55,7 +55,7 @@ export function DriverSecurityPanel() {
       {capable ? <button type="button" disabled={busy} onClick={()=>void run('enroll')} className="w-full min-h-12 p-3 rounded-xl bg-slate-900 text-white dark:bg-slate-700 font-bold disabled:opacity-50">{isAr?'تفعيل قفل الهاتف للدخول':'Enable device unlock'}</button>
         : <p className="text-xs text-amber-800 dark:text-amber-200">{isAr?'الميزة تحتاج هاتفاً ومتصفحاً يدعمان مفاتيح المرور. افتح الموقع المباشر على هاتفك.':'Requires a compatible phone/browser. Open the live app on your phone to set it up.'}</p>}
       <button type="button" disabled={busy} onClick={()=>setConfirmRemoval(true)} className="min-h-11 text-xs underline">{isAr?'إلغاء مفاتيح الدخول لهذا السائق':'Remove this driver’s device unlock keys'}</button>
-      {confirmRemoval && <div className="space-y-2 text-xs"><p>{isAr?'ستحتاج رمزك عند الدخول دون مفتاح. هل تريد إلغاء جميع مفاتيح هذا السائق؟':'Your PIN will still work. Remove all device unlock keys for this driver?'}</p>
+      {confirmRemoval && <div className="space-y-2 text-xs"><p>{isAr?'ستحتاج رمزك عند الدخول دون مفتاح. اكتب رمزك الحالي في الأعلى أولاً. هل تريد إلغاء جميع مفاتيح هذا السائق؟':'Your PIN will still work. Enter your current PIN above first. Remove all device unlock keys for this driver?'}</p>
         <button type="button" disabled={busy} onClick={()=>void run('remove')} className="min-h-11 px-3 text-rose-700 font-bold">{isAr?'نعم، إلغاء المفاتيح':'Yes, remove keys'}</button>
         <button type="button" disabled={busy} onClick={()=>setConfirmRemoval(false)} className="min-h-11 px-3">{isAr?'تراجع':'Cancel'}</button></div>}
     </div>

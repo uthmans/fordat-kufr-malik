@@ -136,10 +136,10 @@ export class DriverCodeSession {
       return {ok:true,driverId};
     } catch { return {ok:false,error:'unavailable',detail:'cancelled'}; }
   }
-  async removeDeviceUnlock(): Promise<string | null> {
+  async removeDeviceUnlock(code: string): Promise<string | null> {
     const session=this.read();
     if(!session) return 'invalid_session';
-    try { const result=await this.request({action:'remove_passkeys'},session.token,undefined,'driver-security'); return result.ok?null:result.error || 'unavailable'; }
+    try { const result=await this.request({action:'remove_passkeys',code:normalizeDriverAccessCode(code)},session.token,undefined,'driver-security'); return result.ok?null:result.error || 'unavailable'; }
     catch { return 'unavailable'; }
   }
   async publish(snapshot: PublicDriver, revision: number | null, signal: AbortSignal) {

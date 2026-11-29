@@ -329,8 +329,17 @@ browser roles to read only. An Edge Function checks private code sessions before
 calling a service-role-only SQL gateway, which validates ownership and revision
 inside the same transaction as the write. Browsers cannot read credential hashes,
 session hashes or login-limit records, call the privileged RPC, or write the feed
-directly. The former email-authenticated feed is retained unused for migration
-history; the frontend neither reads nor writes it. No existing records were deleted.
+directly. The former email-authenticated feed (`transit_driver_feed` and
+`transit_driver_owners`) is dropped by `20261129120100_drop_old_driver_feed.sql`.
+
+Login limits (`20261129120000_login_lockout_fixes.sql`): one place (source) gets
+8 tries per driver per hour, so someone guessing from one place can no longer
+lock a driver out. Across all places, 20 failures within an hour lock that
+driver's PIN login for an hour (at most ~456 guesses a day); the administrator
+locks after 50 failures in 15 minutes. Someone faking many source addresses can
+still cause that lock. Remembered sessions and device unlock keep working
+during a lock. Removing device unlock keys needs the current PIN, or device
+unlock in the last 5 minutes.
 Publishers must update using both driver ID and the last acknowledged revision;
 a zero-row update is a conflict and must trigger a refresh, not a blind overwrite.
 
