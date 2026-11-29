@@ -59,9 +59,9 @@ export function readSharedDriverRow(value: unknown): SharedDriverRow | null {
 // must not replace a newer snapshot, including after reconnecting.
 export function mergeSharedDriverRows(current: readonly SharedDriverRow[], incoming: unknown): SharedDriverRow[] | null {
   if (!Array.isArray(incoming)) return null;
-  const parsed = incoming.map(readSharedDriverRow);
-  if (parsed.some(row => !row)) return null;
-  const rows = parsed as SharedDriverRow[];
+  // Skip a record this app version cannot read rather than hiding every driver.
+  const rows = incoming.map(readSharedDriverRow).filter((row): row is SharedDriverRow => row !== null);
+  if (rows.length < incoming.length) console.warn(`Skipped ${incoming.length - rows.length} unreadable driver record(s).`);
   if (new Set(rows.map(row => row.driver_id)).size !== rows.length) return null;
   const latest = new Map(current.map(row => [row.driver_id, row]));
   for (const row of rows) {

@@ -62,9 +62,9 @@ test('late responses and replayed revisions cannot roll back a newer driver snap
   assert.equal(current[0].snapshot.passengers, 4);
 });
 
-test('one malformed record rejects the incoming batch without losing existing drivers', () => {
+test('one malformed record is skipped without hiding the other drivers', () => {
   const current = [row(2)];
-  assert.equal(mergeSharedDriverRows(current, [row(3), { ...row(4), driver_id: 'wrong' }]), null);
+  assert.deepEqual(mergeSharedDriverRows([], [row(3), { ...row(4), driver_id: 'wrong' }]), [row(3)]);
   assert.equal(mergeSharedDriverRows(current, [row(3), row(4)]), null);
   assert.equal(mergeSharedDriverRows(current, null), null);
   assert.deepEqual(mergeSharedDriverRows(current, []), current);

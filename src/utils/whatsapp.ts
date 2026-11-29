@@ -14,6 +14,9 @@ export function cleanWhatsAppNumber(phone: string): string {
   // If local Palestinian mobile starting with 059 or 056, convert to 9705x
   if (cleaned.startsWith('05')) {
     cleaned = '970' + cleaned.substring(1);
+  } else if (/^5\d{8}$/.test(cleaned)) {
+    // A local mobile typed without its leading 0 (e.g. 599123456) would otherwise dial Curaçao (599).
+    cleaned = '970' + cleaned;
   }
   return cleaned;
 }

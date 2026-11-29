@@ -10,6 +10,7 @@ const variants = ['0599111222', '٠٥٩٩١١١٢٢٢', '۰۵۹۹۱۱۱۲۲۲', 
 test('local numbers from English, Arabic and Persian keyboards share the same destination', () => {
   for (const phone of variants) assert.equal(cleanWhatsAppNumber(phone), '970599111222');
   assert.equal(cleanWhatsAppNumber('٠٥٦٩١١١٢٢٢'), '970569111222');
+  assert.equal(cleanWhatsAppNumber('599 111 222'), '970599111222');
 });
 
 test('plus and dial-out prefixes preserve the selected international country code', () => {

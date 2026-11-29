@@ -117,9 +117,11 @@ test('old on-duty reports remain last-seen history, never live availability', ()
     assert.equal(isSharedDriverActive(old, now + age), false); assert.equal(hasLastSharedLocation(old, now + age), true);
   }
   for (const patch of [{ isOnDuty: false }, { gpsMode: 'simulation' as const }, { gpsMode: 'idle' as const },
-    { currentLocation: { lat: 0, lng: 0, timestamp: 0 } }, { currentLocation: { lat: 31.98, lng: 35.3, timestamp: now + 1 } }]) {
+    { currentLocation: { lat: 0, lng: 0, timestamp: 0 } }]) {
     assert.equal(hasLastSharedLocation(row({ ...old.snapshot, ...patch }), now), false);
   }
+  // A driver phone clock set ahead must not hide its last location.
+  assert.equal(hasLastSharedLocation(row({ ...old.snapshot, currentLocation: { lat: 31.98, lng: 35.3, timestamp: now + 600000 } }), now), true);
   assert.equal(hasLastSharedLocation(undefined, now), false);
 });
 
