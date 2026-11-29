@@ -34,7 +34,7 @@ export const DriverLoginView: React.FC = () => {
         void shared.signInCode(selectedDriverId, pin, device).then(result => {
           if (!result.ok) {
             setError(result.error === 'rate_limited'
-              ? (isAr ? 'محاولات كثيرة. انتظر 15 دقيقة ثم حاول مجدداً.' : 'Too many attempts. Wait 15 minutes and try again.')
+              ? (isAr ? 'محاولات كثيرة. انتظر مدة تصل إلى ساعة ثم حاول مجدداً.' : 'Too many attempts. Wait up to an hour and try again.')
               : result.error === 'unavailable'
               ? (isAr ? 'تعذر التحقق. تحقق من الإنترنت وحاول مجدداً.' : 'Could not verify. Check your connection and try again.')
               : (isAr ? 'رمز الدخول غير صحيح أو غير مفعل. راجع المسؤول.' : 'Incorrect or inactive access code. Ask the administrator.'));
