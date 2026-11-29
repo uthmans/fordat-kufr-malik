@@ -140,3 +140,10 @@ test('publication distinguishes retryable network/server failures from revoked s
     assert.equal(!!f.client.read(), error !== 'invalid_session');
   }
 });
+test('removing device unlock sends the current PIN for the server to check', async () => {
+  const f = fixture((body) => body.action === 'remove_passkeys' ? (body.code === '83527491' ? { ok: true } : { ok: false, error: 'invalid_code' }) : success());
+  await f.client.login('driver-1', '83527491');
+  assert.equal(await f.client.removeDeviceUnlock('٨٣٥٢٧٤٩١'), null);
+  assert.equal(await f.client.removeDeviceUnlock('11111111'), 'invalid_code');
+  assert.deepEqual(f.calls.filter(call => call.action === 'remove_passkeys').map(call => call.code), ['83527491', '11111111']);
+});
