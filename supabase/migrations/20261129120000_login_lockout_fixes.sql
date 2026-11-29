@@ -18,38 +18,39 @@ begin
   execute definition;
 end $patch$;
 
--- Failures now count within a 15-minute window. One place (source) gets 5 tries per driver
--- per window before its tries are refused; they never reach the driver-wide lock alone.
--- Driver-wide: 20 failures -> 30-minute lock, at most ~640 guesses a day even with rotating
--- sources; a 6-digit PIN (1e6) would take years. Sessions and passkey login ignore the lock.
+-- One place (source) gets 8 tries per driver per hour, so it alone stays under the driver-wide
+-- lock (at most 16 inside any one-hour window). Driver-wide: 20 failures within an hour lock PIN
+-- login for an hour. Worst case with rotating sources is 19 x 24 = 456 guesses a day, below the
+-- old ~480. Remembered sessions and passkey login ignore the lock.
 select pg_temp.patch_function('public.transit_driver_gateway(text,text,text,text,text,jsonb,bigint)', array[
 $o$select * into credential from private_transit.driver_credentials where driver_id = p_driver_id for update;$o$,
 $n$insert into private_transit.login_limits (source_hash, window_start, attempts)
       values (encode(extensions.digest(p_source || ':' || p_driver_id, 'sha256'), 'hex'), now(), 1)
       on conflict (source_hash) do update set
-        window_start = case when private_transit.login_limits.window_start <= now() - interval '15 minutes' then now() else private_transit.login_limits.window_start end,
-        attempts = case when private_transit.login_limits.window_start <= now() - interval '15 minutes' then 1 else private_transit.login_limits.attempts + 1 end
+        window_start = case when private_transit.login_limits.window_start <= now() - interval '1 hour' then now() else private_transit.login_limits.window_start end,
+        attempts = case when private_transit.login_limits.window_start <= now() - interval '1 hour' then 1 else private_transit.login_limits.attempts + 1 end
       returning * into limiter;
-    if limiter.attempts > 5 then
+    if limiter.attempts > 8 then
       return jsonb_build_object('ok', false, 'error', 'rate_limited', 'retry_after',
-        greatest(1, ceil(extract(epoch from (limiter.window_start + interval '15 minutes' - now())))));
+        greatest(1, ceil(extract(epoch from (limiter.window_start + interval '1 hour' - now())))));
     end if;
     select * into credential from private_transit.driver_credentials where driver_id = p_driver_id for update;$n$,
 $o$if credential.blocked_until is not null then credential.failed_attempts := 0; end if;$o$,
-$n$if credential.blocked_until is not null or credential.failed_window_start is null or credential.failed_window_start <= now() - interval '15 minutes' then
+$n$if credential.blocked_until is not null or credential.failed_window_start is null or credential.failed_window_start <= now() - interval '1 hour' then
       credential.failed_attempts := 0; credential.failed_window_start := now();
     end if;$n$,
 $o$blocked_until = case when credential.failed_attempts + 1 >= 5 then now() + interval '15 minutes' else null end$o$,
 $n$failed_window_start = credential.failed_window_start,
-        blocked_until = case when credential.failed_attempts + 1 >= 20 then now() + interval '30 minutes' else null end$n$,
+        blocked_until = case when credential.failed_attempts + 1 >= 20 then now() + interval '1 hour' else null end$n$,
 $o$if credential.failed_attempts + 1 >= 5 then$o$,
 $n$if credential.failed_attempts + 1 >= 20 then$n$,
 $o$return jsonb_build_object('ok', false, 'error', 'rate_limited', 'retry_after', 900);$o$,
-$n$return jsonb_build_object('ok', false, 'error', 'rate_limited', 'retry_after', 1800);$n$
+$n$return jsonb_build_object('ok', false, 'error', 'rate_limited', 'retry_after', 3600);$n$
 ]);
 
--- Admin: the per-source limit (10 per 15 minutes) already exists. The 12-digit code (1e12)
--- allows a much higher shared threshold, and the admin has no passkey fallback.
+-- Admin: the per-source limit (10 per 15 minutes, so at most 20 in a window) already exists.
+-- 50 failures per 15 minutes is ~4,700 guesses a day against a 12-digit code (1e12): safe,
+-- and the admin has no passkey fallback, so a high threshold matters most here.
 select pg_temp.patch_function('public.transit_admin_gateway(text,text,text,text)', array[
 $o$if credential.blocked_until is not null then credential.failed_attempts:=0; end if;$o$,
 $n$if credential.blocked_until is not null or credential.failed_window_start is null or credential.failed_window_start<=now()-interval '15 minutes' then
@@ -68,12 +69,12 @@ $n$if p_action in ('begin_login','begin_register','change_pin','remove_passkeys'
 $o$if p_action in ('begin_register','change_pin') and (session_row.passkey_verified_at is null$o$,
 $n$if p_action in ('begin_register','change_pin','remove_passkeys') and (session_row.passkey_verified_at is null$n$,
 $o$if credential.blocked_until is not null then credential.failed_attempts:=0; end if;$o$,
-$n$if credential.blocked_until is not null or credential.failed_window_start is null or credential.failed_window_start<=now()-interval '15 minutes' then
+$n$if credential.blocked_until is not null or credential.failed_window_start is null or credential.failed_window_start<=now()-interval '1 hour' then
       credential.failed_attempts:=0; credential.failed_window_start:=now();
     end if;$n$,
 $o$blocked_until=case when credential.failed_attempts+1>=5 then now()+interval '15 minutes' else null end where driver_id=owner_id;$o$,
 $n$failed_window_start=credential.failed_window_start,
-        blocked_until=case when credential.failed_attempts+1>=20 then now()+interval '30 minutes' else null end where driver_id=owner_id;$n$,
+        blocked_until=case when credential.failed_attempts+1>=20 then now()+interval '1 hour' else null end where driver_id=owner_id;$n$,
 $o$case when credential.failed_attempts+1>=5 then 'rate_limited' else 'invalid_code' end);$o$,
 $n$case when credential.failed_attempts+1>=20 then 'rate_limited' else 'invalid_code' end);$n$,
 -- Anyone can start a passkey login, so drop the oldest unused login challenges instead of refusing.
