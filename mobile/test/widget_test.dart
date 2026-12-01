@@ -48,4 +48,16 @@ void main() {
       },
     );
   }
+
+  test('times use one 24-hour format and add the date only for older days', () {
+    final now = DateTime(2026, 12, 1, 9, 30).millisecondsSinceEpoch;
+    expect(
+      stamp(DateTime(2026, 12, 1, 8, 5).millisecondsSinceEpoch, now),
+      '08:05',
+    );
+    expect(
+      stamp(DateTime(2026, 11, 30, 21, 0).millisecondsSinceEpoch, now),
+      '30/11 21:00',
+    );
+  });
 }

@@ -68,35 +68,11 @@ class _TransitAppState extends State<TransitApp> with WidgetsBindingObserver {
       locale: Locale(c.ar ? 'ar' : 'en'),
       supportedLocales: const [Locale('ar'), Locale('en')],
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
-      theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(
-          seedColor: const Color(0xffe69b00),
-          brightness: c.dark ? Brightness.dark : Brightness.light,
-        ),
-        useMaterial3: true,
-        scaffoldBackgroundColor: c.dark
-            ? const Color(0xff080f20)
-            : const Color(0xfff5f7fa),
-        inputDecorationTheme: const InputDecorationTheme(
-          border: OutlineInputBorder(),
-          filled: true,
-        ),
-        filledButtonTheme: FilledButtonThemeData(
-          style: FilledButton.styleFrom(
-            minimumSize: const Size(48, 52),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(16),
-            ),
-          ),
-        ),
-      ),
+      theme: transitTheme(c.dark),
       home: Builder(
         builder: (context) => Scaffold(
           appBar: AppBar(
-            title: Text(
-              c.t('سرفيس كفر مالك', 'Kufr Malik Transit'),
-              style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 19),
-            ),
+            title: Text(c.t('سرفيس كفر مالك', 'Kufr Malik Transit')),
             actions: [
               IconButton(
                 tooltip: c.t('المظهر', 'Appearance'),
@@ -127,14 +103,26 @@ class _TransitAppState extends State<TransitApp> with WidgetsBindingObserver {
                       if (!c.online)
                         Container(
                           width: double.infinity,
-                          padding: const EdgeInsets.all(10),
-                          color: Colors.amber.shade100,
-                          child: Text(
-                            c.t(
-                              'دون إنترنت — عرض آخر التقارير',
-                              'Offline — showing last reports',
-                            ),
-                            style: const TextStyle(color: Colors.black),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 16,
+                            vertical: 12,
+                          ),
+                          color: Theme.of(context)
+                              .colorScheme
+                              .secondaryContainer,
+                          child: Row(
+                            children: [
+                              const Icon(Icons.cloud_off_outlined, size: 18),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  c.t(
+                                    'دون إنترنت — عرض آخر التقارير',
+                                    'Offline — showing last reports',
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
                         ),
                       if (c.error.isNotEmpty)
@@ -143,8 +131,7 @@ class _TransitAppState extends State<TransitApp> with WidgetsBindingObserver {
                           actions: [
                             if (c.error.startsWith('location_'))
                               TextButton(
-                                onPressed: () =>
-                                    c.gps.openSettings(c.error),
+                                onPressed: () => c.gps.openSettings(c.error),
                                 child: Text(
                                   c.t('فتح الإعدادات', 'Open settings'),
                                 ),
@@ -195,6 +182,159 @@ class _TransitAppState extends State<TransitApp> with WidgetsBindingObserver {
   );
 }
 
+/// Van amber: the one accent. Surfaces stay neutral so the route carries colour.
+const amber = Color(0xffe69b00);
+
+ThemeData transitTheme(bool dark) {
+  final page = dark ? const Color(0xff141415) : const Color(0xfffafafa);
+  final card = dark ? const Color(0xff19191b) : Colors.white;
+  final raised = dark ? const Color(0xff232325) : const Color(0xfff4f4f5);
+  final ink = dark ? const Color(0xffededed) : const Color(0xff171717);
+  final soft = dark ? const Color(0xffa1a1a6) : const Color(0xff525252);
+  final muted = dark ? const Color(0xff85858b) : const Color(0xff737373);
+  final hairline = ink.withValues(alpha: 0.08);
+  final tint = dark ? const Color(0xff3a2c0c) : const Color(0xfffbeccb);
+  final scheme =
+      ColorScheme.fromSeed(
+        seedColor: amber,
+        brightness: dark ? Brightness.dark : Brightness.light,
+      ).copyWith(
+        primary: amber,
+        onPrimary: const Color(0xff171717),
+        secondaryContainer: tint,
+        onSecondaryContainer: ink,
+        surface: card,
+        onSurface: ink,
+        onSurfaceVariant: soft,
+        outline: muted,
+        outlineVariant: hairline,
+        surfaceContainerLowest: page,
+        surfaceContainerLow: card,
+        surfaceContainer: card,
+        surfaceContainerHigh: raised,
+        surfaceContainerHighest: raised,
+        surfaceTint: Colors.transparent,
+      );
+  final control = RoundedRectangleBorder(
+    borderRadius: BorderRadius.circular(10),
+  );
+  final quiet = ButtonStyle(
+    foregroundColor: WidgetStateProperty.resolveWith(
+      (s) => s.contains(WidgetState.disabled) ? muted : ink,
+    ),
+  );
+  return ThemeData(
+    useMaterial3: true,
+    colorScheme: scheme,
+    fontFamily: 'IBMPlexSansArabic',
+    scaffoldBackgroundColor: page,
+    dividerColor: hairline,
+    textTheme: TextTheme(
+      titleLarge: const TextStyle(fontSize: 20, fontWeight: FontWeight.w600),
+      titleMedium: const TextStyle(
+        fontSize: 17,
+        fontWeight: FontWeight.w600,
+        height: 1.4,
+      ),
+      bodyLarge: const TextStyle(fontSize: 16, height: 1.6),
+      bodyMedium: TextStyle(fontSize: 15, height: 1.6, color: ink),
+      bodySmall: TextStyle(fontSize: 13, height: 1.5, color: muted),
+      labelLarge: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500),
+    ),
+    appBarTheme: AppBarTheme(
+      backgroundColor: page,
+      foregroundColor: ink,
+      scrolledUnderElevation: 0,
+      titleTextStyle: TextStyle(
+        fontFamily: 'IBMPlexSansArabic',
+        fontSize: 18,
+        fontWeight: FontWeight.w600,
+        color: ink,
+      ),
+      shape: Border(bottom: BorderSide(color: hairline)),
+    ),
+    cardTheme: CardThemeData(
+      color: card,
+      elevation: 0,
+      margin: EdgeInsets.zero,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(color: hairline),
+      ),
+    ),
+    navigationBarTheme: NavigationBarThemeData(
+      backgroundColor: card,
+      indicatorColor: tint,
+      elevation: 0,
+      height: 68,
+    ),
+    inputDecorationTheme: InputDecorationTheme(
+      filled: true,
+      fillColor: raised,
+      border: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(10),
+        borderSide: BorderSide(color: hairline),
+      ),
+      enabledBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(10),
+        borderSide: BorderSide(color: hairline),
+      ),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(10),
+        borderSide: const BorderSide(color: amber, width: 2),
+      ),
+    ),
+    filledButtonTheme: FilledButtonThemeData(
+      style: FilledButton.styleFrom(
+        minimumSize: const Size(48, 48),
+        padding: const EdgeInsets.symmetric(horizontal: 20),
+        shape: control,
+      ),
+    ),
+    outlinedButtonTheme: OutlinedButtonThemeData(
+      style: OutlinedButton.styleFrom(
+        minimumSize: const Size(48, 48),
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        shape: control,
+        side: BorderSide(color: ink.withValues(alpha: 0.16)),
+      ).merge(quiet),
+    ),
+    textButtonTheme: TextButtonThemeData(
+      style: TextButton.styleFrom(
+        minimumSize: const Size(48, 48),
+        shape: control,
+      ).merge(quiet),
+    ),
+    chipTheme: ChipThemeData(
+      backgroundColor: card,
+      selectedColor: tint,
+      side: BorderSide(color: ink.withValues(alpha: 0.12)),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+      showCheckmark: false,
+    ),
+    listTileTheme: ListTileThemeData(iconColor: soft),
+    expansionTileTheme: ExpansionTileThemeData(
+      shape: const Border(),
+      collapsedShape: const Border(),
+      textColor: ink,
+      collapsedTextColor: soft,
+      iconColor: soft,
+      collapsedIconColor: soft,
+    ),
+  );
+}
+
+/// One digit system and one clock format everywhere: 08:05, or 30/11 08:05 on an older day.
+String stamp(int ms, int now) {
+  final t = DateTime.fromMillisecondsSinceEpoch(ms).toLocal();
+  final today = DateTime.fromMillisecondsSinceEpoch(now).toLocal();
+  String two(int n) => n.toString().padLeft(2, '0');
+  final clock = '${two(t.hour)}:${two(t.minute)}';
+  return t.year == today.year && t.month == today.month && t.day == today.day
+      ? clock
+      : '${t.day}/${t.month} $clock';
+}
+
 String errorMessage(AppController c, String code) => switch (code) {
   'invalid_code' => c.t(
     'تحقق من رمز الدخول (6–8 أرقام).',
@@ -232,17 +372,20 @@ class Panel extends StatelessWidget {
   final Widget child;
   const Panel({super.key, required this.child});
   @override
-  Widget build(BuildContext context) => Card(
-    margin: const EdgeInsets.only(bottom: 14),
-    child: Padding(padding: const EdgeInsets.all(16), child: child),
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(bottom: 12),
+    child: Card(
+      child: Padding(padding: const EdgeInsets.all(16), child: child),
+    ),
   );
 }
 
+// Closer to its own items than to the section above.
 Widget heading(String text) => Padding(
-  padding: const EdgeInsets.symmetric(vertical: 14),
+  padding: const EdgeInsets.only(top: 24, bottom: 8),
   child: Text(
     text,
-    style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
+    style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
   ),
 );
 
@@ -369,30 +512,44 @@ class PassengerHome extends StatelessWidget {
                 children: [
                   Text(
                     d.name(c.ar),
-                    style: const TextStyle(fontWeight: FontWeight.bold),
+                    style: Theme.of(context).textTheme.titleMedium,
                   ),
-                  const SizedBox(height: 8),
+                  const SizedBox(height: 12),
                   ContactButtons(c: c, driver: d),
                 ],
               ),
             ),
+          const SizedBox(height: 12),
           Text(
             c.t(
               'الحجز طلب يحتاج تأكيد السائق. المواقع القديمة ليست تتبعاً مباشراً.',
               'Seat requests need driver confirmation. Old locations are not live tracking.',
             ),
+            style: Theme.of(context).textTheme.bodySmall,
           ),
           Text(
             c.t(
-              'آخر فحص: ${DateTime.fromMillisecondsSinceEpoch(now).hour}:${DateTime.fromMillisecondsSinceEpoch(now).minute.toString().padLeft(2, '0')}',
-              'Pull down to refresh',
+              'آخر فحص ${stamp(now, now)} · اسحب للتحديث',
+              'Checked ${stamp(now, now)} · Pull down to refresh',
             ),
+            style: Theme.of(context).textTheme.bodySmall,
           ),
         ],
       ),
     );
   }
 }
+
+// Amber as text needs a darker shade on light surfaces to stay readable.
+Color amberInk(BuildContext context) =>
+    Theme.of(context).brightness == Brightness.dark
+    ? amber
+    : const Color(0xff8a5a00);
+
+double progressOf(Driver d) => project(
+  (d.location['lat'] as num).toDouble(),
+  (d.location['lng'] as num).toDouble(),
+).progress;
 
 class DriverCard extends StatelessWidget {
   final AppController c;
@@ -403,49 +560,71 @@ class DriverCard extends StatelessWidget {
     final d = report.driver, now = epoch(), live = report.live(epoch());
     final seats = live && d.seatsKnown(now), vacant = d.capacity - d.passengers;
     final departure = live ? departureLabel(d, now, c.ar) : null;
+    final text = Theme.of(context).textTheme;
+    final soft = Theme.of(context).colorScheme.onSurfaceVariant;
     return Panel(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            d.name(c.ar),
-            style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
+          Row(
+            children: [
+              Expanded(child: Text(d.name(c.ar), style: text.titleMedium)),
+              if (departure != null)
+                Text(
+                  departure,
+                  style: text.bodyMedium?.copyWith(
+                    fontWeight: FontWeight.w500,
+                    color: amberInk(context),
+                  ),
+                ),
+            ],
           ),
-          const SizedBox(height: 6),
+          const SizedBox(height: 4),
           Text(
             live
-                ? (d.data[c.ar ? 'currentStopAr' : 'currentStopEn'] as String)
+                ? '${d.data[c.ar ? 'currentStopAr' : 'currentStopEn']} · ${destinationLabel(d, c.ar)}'
                 : lastSeenLabel(d.fixTime, now, c.ar),
+            style: text.bodyMedium?.copyWith(color: soft),
           ),
+          if (d.fixTime > 0 && d.data['isDetour'] != true) ...[
+            const SizedBox(height: 12),
+            RouteStrip(ar: c.ar, live: live, progress: progressOf(d)),
+          ],
+          const SizedBox(height: 12),
           Text(
             seats
                 ? (vacant == 0
                       ? c.t('مكتمل', 'Full')
                       : c.t('متبقي $vacant مقاعد', '$vacant seats available'))
                 : c.t('اتصل للتأكد من التوفر', 'Call to check availability'),
+            style: seats
+                ? text.bodyLarge?.copyWith(fontWeight: FontWeight.w500)
+                : text.bodyMedium,
           ),
           if (!live)
             Text(
               c.t('الموقع لا يتحدّث', 'Location not updating'),
-              style: TextStyle(color: Theme.of(context).colorScheme.outline),
+              style: text.bodySmall,
             ),
-          if (live) Text(destinationLabel(d, c.ar)),
-          if (departure != null) Chip(label: Text(departure)),
-          const SizedBox(height: 10),
+          const SizedBox(height: 12),
           ContactButtons(c: c, driver: d),
           ExpansionTile(
             tilePadding: EdgeInsets.zero,
             title: Text(c.t('تفاصيل الرحلة', 'Trip details')),
             children: [
               ListTile(
+                contentPadding: EdgeInsets.zero,
                 title: Text(
                   '${live ? '' : c.t('آخر بلاغ: ', 'Last report: ')}${d.data[c.ar ? 'proximityStatusAr' : 'proximityStatusEn']}',
                 ),
-                subtitle: Text(
-                  DateTime.fromMillisecondsSinceEpoch(d.fixTime)
-                      .toLocal()
-                      .toString(),
-                ),
+                subtitle: d.fixTime > 0
+                    ? Text(
+                        c.t(
+                          'آخر موقع ${stamp(d.fixTime, now)}',
+                          'Last location ${stamp(d.fixTime, now)}',
+                        ),
+                      )
+                    : null,
               ),
             ],
           ),
@@ -455,164 +634,302 @@ class DriverCard extends StatelessWidget {
   }
 }
 
+/// The route in miniature: where this van is between Kufr Malik and Al-Mawqif.
+/// Kufr Malik sits at the reading start, which is also its side on a north-up map.
+class RouteStrip extends StatelessWidget {
+  final bool ar, live;
+  final double progress;
+  const RouteStrip({
+    super.key,
+    required this.ar,
+    required this.live,
+    required this.progress,
+  });
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final road = scheme.onSurface.withValues(alpha: 0.14);
+    return Directionality(
+      textDirection: TextDirection.ltr,
+      child: LayoutBuilder(
+        builder: (context, box) {
+          double x(double p) => (box.maxWidth - 12) * (ar ? 100 - p : p) / 100;
+          return SizedBox(
+            height: 12,
+            child: Stack(
+              children: [
+                Positioned(
+                  left: 6,
+                  right: 6,
+                  top: 5,
+                  child: Container(height: 2, color: road),
+                ),
+                for (final place in route)
+                  Positioned(
+                    left: x(place.progress) + 3,
+                    top: 3,
+                    child: Container(
+                      width: 6,
+                      height: 6,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: scheme.surface,
+                        border: Border.all(color: road, width: 1.5),
+                      ),
+                    ),
+                  ),
+                Positioned(
+                  left: x(progress),
+                  top: 0,
+                  child: Container(
+                    width: 12,
+                    height: 12,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: live ? amber : scheme.outline,
+                      border: Border.all(color: scheme.surface, width: 2),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+Widget legendDot(BuildContext context, Color color, String label) => Row(
+  mainAxisSize: MainAxisSize.min,
+  children: [
+    Container(
+      width: 8,
+      height: 8,
+      decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+    ),
+    const SizedBox(width: 6),
+    Text(label, style: Theme.of(context).textTheme.bodySmall),
+  ],
+);
+
 class RouteDrawing extends StatelessWidget {
   final AppController c;
   final List<Report> reports;
   const RouteDrawing({super.key, required this.c, required this.reports});
   @override
   Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final text = Theme.of(context).textTheme;
+    final now = epoch();
     final corridor = reports
         .where((r) => r.driver.data['isDetour'] != true)
         .toList();
     final alternate = reports
         .where((r) => r.driver.data['isDetour'] == true)
         .toList();
-    final height = 70.0 + corridor.length * 38;
+    const row = 36.0;
+    final road = scheme.onSurface.withValues(alpha: 0.14);
+    // Centre line of the road, below one row per van.
+    final base = 12.0 + corridor.length * row;
+    double fraction(double p) => (c.ar ? 100 - p : p) / 100;
     return Panel(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            c.t('مسار السائقين', 'Driver route'),
-            style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 18),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  c.t('مسار السائقين', 'Driver route'),
+                  style: text.titleMedium,
+                ),
+              ),
+              legendDot(context, amber, c.t('مباشر', 'Live')),
+              const SizedBox(width: 12),
+              legendDot(context, scheme.outline, c.t('آخر ظهور', 'Last seen')),
+            ],
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 16),
           Directionality(
             textDirection: TextDirection.ltr,
             child: LayoutBuilder(
-              builder: (context, box) => SizedBox(
-                height: height + 35,
-                child: Stack(
-                  children: [
+              builder: (context, box) {
+                double x(double p) => 8 + (box.maxWidth - 16) * fraction(p);
+                List<Widget> van(int i) {
+                  final r = corridor[i];
+                  final p = progressOf(r.driver);
+                  final live = r.live(now);
+                  final tone = live ? amber : scheme.outline;
+                  return [
                     Positioned(
-                      left: 8,
-                      right: 8,
-                      top: height - 8,
-                      child: Container(
-                        height: 5,
-                        color: Colors.blueGrey.shade200,
-                      ),
+                      left: x(p) - 0.5,
+                      top: i * row + 28,
+                      width: 1,
+                      height: base - i * row - 28,
+                      child: ColoredBox(color: tone),
                     ),
-                    for (final place in route)
-                      Positioned(
-                        left: 8 + (box.maxWidth - 32) * place.progress / 100,
-                        top: height - 14,
-                        child: Tooltip(
-                          message: c.ar ? place.ar : place.en,
-                          child: Container(
-                            width: 16,
-                            height: 16,
-                            decoration: BoxDecoration(
-                              shape: BoxShape.circle,
-                              color: place.id == 'kufr_malik'
-                                  ? Colors.green
-                                  : place.id == 'ramallah'
-                                  ? Colors.amber
-                                  : Colors.white,
-                              border: Border.all(color: Colors.blueGrey),
-                            ),
-                          ),
+                    Positioned(
+                      left: x(p) - 7,
+                      top: base - 7,
+                      child: Container(
+                        width: 14,
+                        height: 14,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: tone,
+                          border: Border.all(color: scheme.surface, width: 2),
                         ),
                       ),
+                    ),
                     Positioned(
                       left: 0,
-                      top: height + 8,
-                      child: Text(c.t('كفر مالك', 'Kufr Malik')),
-                    ),
-                    Positioned(
                       right: 0,
-                      top: height + 8,
-                      child: Text(c.t('الموقف', 'Ramallah')),
-                    ),
-                    for (var i = 0; i < corridor.length; i++) ...[
-                      Positioned(
-                        left:
-                            16 +
-                            (box.maxWidth - 32) *
-                                project(
-                                  (corridor[i].driver.location['lat'] as num)
-                                      .toDouble(),
-                                  (corridor[i].driver.location['lng'] as num)
-                                      .toDouble(),
-                                ).progress /
-                                100,
-                        top: 12.0 + i * 38,
-                        width: 1,
-                        height: height - 12 - i * 38,
-                        child: ColoredBox(
-                          color: corridor[i].live(epoch())
-                              ? Colors.blue
-                              : Colors.grey,
-                        ),
-                      ),
-                      Positioned(
-                        left: 0,
-                        right: 0,
-                        top: 0.0 + i * 38,
-                        child: Align(
-                          alignment: Alignment(
-                            -1 +
-                                2 *
-                                    project(
-                                      (corridor[i].driver.location['lat']
-                                              as num)
-                                          .toDouble(),
-                                      (corridor[i].driver.location['lng']
-                                              as num)
-                                          .toDouble(),
-                                    ).progress /
-                                    100,
-                            0,
+                      top: i * row,
+                      child: Align(
+                        alignment: Alignment(-1 + 2 * fraction(p), 0),
+                        child: Container(
+                          height: 28,
+                          constraints: BoxConstraints(
+                            maxWidth: box.maxWidth * 0.7,
                           ),
-                          child: Container(
-                            constraints: BoxConstraints(
-                              maxWidth: box.maxWidth * 0.8,
-                            ),
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 8,
-                              vertical: 5,
-                            ),
-                            decoration: BoxDecoration(
-                              color: corridor[i].live(epoch())
-                                  ? Colors.blue.shade700
-                                  : Colors.grey.shade600,
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                            child: Text(
-                              '${corridor[i].driver.name(c.ar)}${corridor[i].live(epoch()) ? '' : c.t(' · آخر ظهور', ' · Last seen')}',
-                              textDirection: c.ar
-                                  ? TextDirection.rtl
-                                  : TextDirection.ltr,
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 12,
+                          padding: const EdgeInsets.symmetric(horizontal: 10),
+                          decoration: BoxDecoration(
+                            color: live
+                                ? amber
+                                : scheme.surfaceContainerHighest,
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            textDirection: c.ar
+                                ? TextDirection.rtl
+                                : TextDirection.ltr,
+                            children: [
+                              Icon(
+                                Icons.airport_shuttle_outlined,
+                                size: 16,
+                                color: live
+                                    ? scheme.onPrimary
+                                    : scheme.onSurfaceVariant,
                               ),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
+                              const SizedBox(width: 6),
+                              Flexible(
+                                child: Text(
+                                  r.driver.name(c.ar),
+                                  textDirection: c.ar
+                                      ? TextDirection.rtl
+                                      : TextDirection.ltr,
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w500,
+                                    color: live
+                                        ? scheme.onPrimary
+                                        : scheme.onSurfaceVariant,
+                                  ),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                            ],
                           ),
                         ),
                       ),
+                    ),
+                  ];
+                }
+
+                return SizedBox(
+                  height: base + 36,
+                  child: Stack(
+                    children: [
+                      Positioned(
+                        left: 8,
+                        right: 8,
+                        top: base - 2,
+                        child: Container(
+                          height: 4,
+                          decoration: BoxDecoration(
+                            color: road,
+                            borderRadius: BorderRadius.circular(2),
+                          ),
+                        ),
+                      ),
+                      for (final place in route)
+                        Positioned(
+                          left: x(place.progress) - 6,
+                          top: base - 6,
+                          child: Tooltip(
+                            message: c.ar ? place.ar : place.en,
+                            child: Container(
+                              width: 12,
+                              height: 12,
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                color:
+                                    place.progress == 0 || place.progress == 100
+                                    ? scheme.onSurface
+                                    : scheme.surface,
+                                border: Border.all(
+                                  color: scheme.onSurface.withValues(
+                                    alpha: 0.4,
+                                  ),
+                                  width: 2,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      for (final (label, start) in [
+                        (c.t('كفر مالك', 'Kufr Malik'), true),
+                        (c.t('الموقف', 'Ramallah'), false),
+                      ])
+                        Positioned(
+                          top: base + 12,
+                          left: start != c.ar ? 0 : null,
+                          right: start != c.ar ? null : 0,
+                          child: Text(
+                            label,
+                            style: text.bodySmall?.copyWith(
+                              fontWeight: FontWeight.w500,
+                              color: scheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ),
+                      for (var i = 0; i < corridor.length; i++) ...van(i),
                     ],
-                  ],
-                ),
-              ),
+                  ),
+                );
+              },
             ),
           ),
           if (alternate.isNotEmpty) ...[
-            const Divider(),
+            const Divider(height: 32),
             Text(
               c.t(
                 'مسارات بديلة — خارج الخط المرسوم',
                 'Alternative routes — outside the drawn corridor',
               ),
-              style: const TextStyle(fontWeight: FontWeight.bold),
+              style: text.bodyMedium?.copyWith(fontWeight: FontWeight.w500),
             ),
             for (final r in alternate)
               Padding(
-                padding: const EdgeInsets.symmetric(vertical: 6),
-                child: Text(
-                  '${r.driver.name(c.ar)} · ${r.driver.data[c.ar ? 'detourNameAr' : 'detourNameEn'] ?? c.t('خارج المسار المرسوم', 'Outside mapped route')}\n${r.live(epoch()) ? c.t('موقع حديث', 'Recent location') : lastSeenLabel(r.driver.fixTime, epoch(), c.ar)}',
+                padding: const EdgeInsets.only(top: 8),
+                child: Text.rich(
+                  TextSpan(
+                    children: [
+                      TextSpan(
+                        text:
+                            '${r.driver.name(c.ar)} · ${r.driver.data[c.ar ? 'detourNameAr' : 'detourNameEn'] ?? c.t('خارج المسار المرسوم', 'Outside mapped route')}\n',
+                      ),
+                      TextSpan(
+                        text: r.live(now)
+                            ? c.t('موقع حديث', 'Recent location')
+                            : lastSeenLabel(r.driver.fixTime, now, c.ar),
+                        style: text.bodySmall,
+                      ),
+                    ],
+                  ),
                 ),
               ),
           ],
@@ -881,8 +1198,32 @@ class _DriverHomeState extends State<DriverHome> {
                         ),
                 ),
               ),
-              const SizedBox(height: 10),
-              Text(sharingLabel(c)),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Container(
+                    width: 8,
+                    height: 8,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: switch (c.sharingState) {
+                        'live' => const Color(0xff16a34a),
+                        'location_error' ||
+                        'conflict' => Theme.of(context).colorScheme.error,
+                        'recovering' ||
+                        'waiting_gps' ||
+                        'gps_stale' ||
+                        'starting' ||
+                        'waiting' ||
+                        'pending' => amber,
+                        _ => Theme.of(context).colorScheme.outline,
+                      },
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(child: Text(sharingLabel(c))),
+                ],
+              ),
               if (c.sharingState == 'location_error')
                 TextButton(
                   onPressed: () => c.gps.openSettings('location_error'),
@@ -964,8 +1305,9 @@ class _DriverHomeState extends State<DriverHome> {
                     '${d.passengers} / ${d.capacity}',
                     textDirection: TextDirection.ltr,
                     style: const TextStyle(
-                      fontSize: 32,
-                      fontWeight: FontWeight.bold,
+                      fontSize: 40,
+                      fontWeight: FontWeight.w500,
+                      fontFeatures: [FontFeature.tabularFigures()],
                     ),
                   ),
                   IconButton(
@@ -1045,8 +1387,17 @@ class _DriverHomeState extends State<DriverHome> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('${request['passengerName']} · ${request['seatCount']}'),
-                Text('${request['status']}'),
+                Text(
+                  '${request['passengerName']} · ${c.t('${request['seatCount']} مقاعد', '${request['seatCount']} seats')}',
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+                Text(switch (request['status']) {
+                  'pending' => c.t('بانتظار ردك', 'Waiting for you'),
+                  'accepted' || 'confirmed' => c.t('تم التأكيد', 'Confirmed'),
+                  'declined' => c.t('مرفوض', 'Declined'),
+                  _ => '${request['status']}',
+                }, style: Theme.of(context).textTheme.bodySmall),
+                const SizedBox(height: 8),
                 if (request['status'] == 'pending')
                   Wrap(
                     spacing: 8,
@@ -1119,11 +1470,7 @@ class _DriverHomeState extends State<DriverHome> {
             title: Text(
               '${trip['passengersCount']} ${c.t('ركاب', 'passengers')}',
             ),
-            subtitle: Text(
-              DateTime.fromMillisecondsSinceEpoch(trip['timestamp'] as int)
-                  .toLocal()
-                  .toString(),
-            ),
+            subtitle: Text(stamp(trip['timestamp'] as int, epoch())),
           ),
         TextButton.icon(
           onPressed: c.logout,
@@ -1565,11 +1912,7 @@ class _OwnerPortalState extends State<OwnerPortal> {
                   title: Text(
                     '${trip['driverId']} · ${trip['passengersCount']} ${c.t('ركاب', 'passengers')}',
                   ),
-                  subtitle: Text(
-                    DateTime.fromMillisecondsSinceEpoch(
-                      trip['timestamp'] as int,
-                    ).toLocal().toString(),
-                  ),
+                  subtitle: Text(stamp(trip['timestamp'] as int, epoch())),
                   trailing: IconButton(
                     tooltip: c.t('حذف', 'Delete'),
                     icon: const Icon(Icons.delete_outline),
