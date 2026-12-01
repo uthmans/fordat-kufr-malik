@@ -403,4 +403,44 @@ void main() {
       }
     },
   );
+  test('end shift after an app restart still publishes off duty', () async {
+    final api = FakeApi()..remote = report(fixture(), revision: 1);
+    final c = AppController(
+      api: api,
+      store: MemoryStore(),
+      gps: FakeGps(),
+      unlock: FakeUnlock(),
+    );
+    try {
+      await c.initialize();
+      await c.login('driver-1', '123456');
+      expect(c.publisher.active, isFalse);
+      await c.endShift();
+      expect(api.remote!.driver.duty, isFalse);
+      expect(api.remote!.revision, 2);
+    } finally {
+      c.dispose();
+    }
+  });
+  test('stop sharing publishes off duty instead of leaving a stale driver', () async {
+    final api = FakeApi(), gps = FakeGps();
+    final c = AppController(
+      api: api,
+      store: MemoryStore(),
+      gps: gps,
+      unlock: FakeUnlock(),
+    );
+    try {
+      await c.initialize();
+      await c.login('driver-1', '123456');
+      await c.startSharing();
+      expect(c.owner!.duty, isTrue);
+      await c.stopSharing();
+      expect(api.remote!.driver.duty, isFalse);
+      expect(c.sharingState, 'off_duty');
+    } finally {
+      c.dispose();
+      await gps.fixes.close();
+    }
+  });
 }

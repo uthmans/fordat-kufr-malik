@@ -62,9 +62,18 @@ class TransitApi {
           )
           .timeout(const Duration(seconds: 15));
       if (reply.statusCode >= 500) throw const ApiFailure('unavailable');
-      final data = Map<String, dynamic>.from(
-        jsonDecode(utf8.decode(reply.bodyBytes)) as Map,
-      );
+      if (reply.statusCode == 429) throw const ApiFailure('rate_limited');
+      final Json data;
+      try {
+        data = Map<String, dynamic>.from(
+          jsonDecode(utf8.decode(reply.bodyBytes)) as Map,
+        );
+      } catch (_) {
+        // A 4xx without a JSON reason will fail the same way again, so don't retry it.
+        throw ApiFailure(
+          reply.statusCode >= 400 ? 'invalid_request' : 'unavailable',
+        );
+      }
       if (data['ok'] != true) {
         throw ApiFailure(data['error'] as String? ?? 'unavailable');
       }

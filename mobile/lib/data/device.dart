@@ -79,7 +79,15 @@ class PhoneLocation {
         permission == LocationPermission.deniedForever) {
       throw const ApiFailure('location_denied');
     }
+    // Approximate fixes (over 100 m) are always rejected, so sharing would wait forever.
+    if (await Geolocator.getLocationAccuracy() == LocationAccuracyStatus.reduced) {
+      throw const ApiFailure('location_approximate');
+    }
   }
+
+  Future<bool> openSettings(String problem) => problem == 'location_disabled'
+      ? Geolocator.openLocationSettings()
+      : Geolocator.openAppSettings();
 
   Stream<Json> positions() {
     final LocationSettings settings;
@@ -87,7 +95,8 @@ class PhoneLocation {
       settings = AndroidSettings(
         accuracy: LocationAccuracy.high,
         distanceFilter: 0,
-        intervalDuration: const Duration(seconds: 10),
+        // Uploads are at most once a minute and a fix stays fresh for 2 minutes.
+        intervalDuration: const Duration(seconds: 15),
         foregroundNotificationConfig: const ForegroundNotificationConfig(
           notificationTitle: 'سرفيس كفر مالك · Kufr Malik Transit',
           notificationText:
@@ -97,7 +106,8 @@ class PhoneLocation {
       );
     } else if (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS) {
       settings = AppleSettings(
-        accuracy: LocationAccuracy.bestForNavigation,
+        // bestForNavigation is meant for phones on a charger; high is enough for stops.
+        accuracy: LocationAccuracy.high,
         distanceFilter: 0,
         activityType: ActivityType.automotiveNavigation,
         pauseLocationUpdatesAutomatically: false,

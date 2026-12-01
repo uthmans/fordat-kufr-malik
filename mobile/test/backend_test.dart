@@ -82,4 +82,18 @@ void main() {
       await api.dispose();
     },
   );
+  test('a 4xx reply without JSON is not retried as a network error', () async {
+    final api = TransitApi(
+      client: MockClient((_) async => http.Response('Forbidden', 403)),
+    );
+    await expectLater(
+      api.action({'action': 'restore'}),
+      throwsA(
+        isA<ApiFailure>()
+            .having((e) => e.code, 'code', 'invalid_request')
+            .having((e) => e.retryable, 'retryable', isFalse),
+      ),
+    );
+    await api.dispose();
+  });
 }
