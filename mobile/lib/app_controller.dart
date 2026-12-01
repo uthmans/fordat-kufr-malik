@@ -329,6 +329,7 @@ class AppController extends ChangeNotifier {
     final session = _session;
     ++_generation;
     await stopSharing();
+    publisher.stop();
     _session = null;
     profileLocked = false;
     owner = null;
@@ -472,19 +473,41 @@ class AppController extends ChangeNotifier {
 
   Future<void> stopSharing() async {
     _trackingGeneration++;
-    publisher.stop();
     await _cancelGps();
     conflict = null;
+    // Stopping must also tell passengers the driver is off duty.
+    if (owner?.duty == true) {
+      await _publishOffDuty();
+    } else {
+      publisher.stop();
+    }
     _emit();
   }
 
   Future<void> endShift() async {
     if (owner == null) return;
-    // Duty changes clear precise coordinates on the server via publishable().
-    update({'isOnDuty': false});
-    await publisher.flush();
+    await _publishOffDuty();
     await _cancelGps();
     _emit();
+  }
+
+  // Duty changes clear precise coordinates on the server via publishable().
+  // After an app restart the publisher is idle, so start it before sending.
+  Future<void> _publishOffDuty() async {
+    final current = owner;
+    if (current == null || _session == null) return;
+    if (!publisher.active) {
+      Report? remote;
+      try {
+        remote = await api.one(current.id);
+      } catch (_) {
+        remote = reports.where((r) => r.driver.id == current.id).firstOrNull;
+      }
+      if (owner?.id != current.id) return;
+      publisher.start(current.id, remote);
+    }
+    update({'isOnDuty': false});
+    await publisher.flush();
   }
 
   Future<void> changePin(String current, String next) async {

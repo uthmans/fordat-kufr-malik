@@ -3,13 +3,13 @@
 <plist version="1.0">
 <dict>
     <key>NSLocationWhenInUseUsageDescription</key>
-    <string>Your location is shared with passengers only after you start driver location sharing.</string>
+    <string>يُشارك موقعك مع الركاب فقط بعد أن تبدأ مشاركة موقع السائق. · Your location is shared with passengers only after you start driver location sharing.</string>
     <key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
-    <string>During an active driver shift, keep passengers updated while you lock the phone or use another app. Stop sharing in the app when finished.</string>
+    <string>أثناء الدوام، يبقى الركاب على اطلاع حتى لو قفلت الهاتف أو استخدمت تطبيقاً آخر. أوقف المشاركة من التطبيق عند الانتهاء. · During an active driver shift, keep passengers updated while you lock the phone or use another app. Stop sharing in the app when finished.</string>
     <key>UIBackgroundModes</key>
     <array><string>location</string></array>
     <key>NSFaceIDUsageDescription</key>
-    <string>Use Face ID to unlock your remembered driver profile on this phone.</string>
+    <string>استخدم Face ID لفتح ملف السائق المحفوظ على هذا الهاتف. · Use Face ID to unlock your remembered driver profile on this phone.</string>
     <key>CFBundleLocalizations</key>
     <array><string>ar</string><string>en</string></array>
 	<key>CADisableMinimumFrameDurationOnPhone</key>

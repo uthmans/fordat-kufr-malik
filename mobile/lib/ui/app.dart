@@ -141,6 +141,14 @@ class _TransitAppState extends State<TransitApp> with WidgetsBindingObserver {
                         MaterialBanner(
                           content: Text(errorMessage(c, c.error)),
                           actions: [
+                            if (c.error.startsWith('location_'))
+                              TextButton(
+                                onPressed: () =>
+                                    c.gps.openSettings(c.error),
+                                child: Text(
+                                  c.t('فتح الإعدادات', 'Open settings'),
+                                ),
+                              ),
                             TextButton(
                               onPressed: () {
                                 c.error = '';
@@ -205,6 +213,10 @@ String errorMessage(AppController c, String code) => switch (code) {
     'Allow location in phone settings, then retry.',
   ),
   'location_disabled' => c.t('شغّل موقع الهاتف.', 'Turn on phone location.'),
+  'location_approximate' => c.t(
+    'الموقع التقريبي لا يكفي. فعّل الموقع الدقيق لهذا التطبيق من إعدادات الهاتف.',
+    'Approximate location is not enough. Turn on precise location for this app in phone settings.',
+  ),
   'secure_storage' => c.t(
     'تعذر حفظ الدخول بأمان على هذا الهاتف.',
     'Could not securely save sign-in on this phone.',
@@ -238,17 +250,22 @@ Future<void> openLink(BuildContext context, Uri uri) async {
   try {
     if (!await launchUrl(uri, mode: LaunchMode.externalApplication) &&
         context.mounted) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('Could not open this app.')));
+      _cannotOpen(context);
     }
   } catch (_) {
-    if (context.mounted) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('Could not open this app.')));
-    }
+    if (context.mounted) _cannotOpen(context);
   }
+}
+
+void _cannotOpen(BuildContext context) {
+  final arabic = Localizations.localeOf(context).languageCode == 'ar';
+  ScaffoldMessenger.of(context).showSnackBar(
+    SnackBar(
+      content: Text(
+        arabic ? 'تعذر فتح هذا التطبيق.' : 'Could not open this app.',
+      ),
+    ),
+  );
 }
 
 class ContactButtons extends StatelessWidget {
@@ -866,6 +883,11 @@ class _DriverHomeState extends State<DriverHome> {
               ),
               const SizedBox(height: 10),
               Text(sharingLabel(c)),
+              if (c.sharingState == 'location_error')
+                TextButton(
+                  onPressed: () => c.gps.openSettings('location_error'),
+                  child: Text(c.t('فتح إعدادات الهاتف', 'Open phone settings')),
+                ),
               if (c.conflict != null) ...[
                 Text(
                   c.t(
