@@ -9,6 +9,7 @@ import { DataStatusBanner } from './components/DataStatusBanner';
 import { AppUpdateProvider } from './context/AppUpdateContext';
 import { AppUpdateBanner } from './components/AppUpdateBanner';
 import { AdminPortal } from './components/AdminPortal';
+import { RetiredNotice } from './components/RetiredNotice';
 
 const MainAppContent: React.FC = () => {
   const { activeTab, language, highContrast, authenticatedDriverId } = useTransit();
@@ -68,6 +69,14 @@ const MainAppContent: React.FC = () => {
 };
 
 export default function App() {
+  // Only the owner tools stay on the web; everyone else sees the move to the phone app.
+  const [admin, setAdmin] = useState(() => typeof window !== 'undefined' && window.location.hash === '#/admin');
+  useEffect(() => {
+    const sync = () => setAdmin(window.location.hash === '#/admin');
+    window.addEventListener('hashchange', sync);
+    return () => window.removeEventListener('hashchange', sync);
+  }, []);
+  if (!admin) return <RetiredNotice />;
   return (
     <TransitProvider>
       <AppUpdateProvider><MainAppContent /></AppUpdateProvider>

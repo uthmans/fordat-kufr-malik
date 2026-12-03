@@ -2,6 +2,10 @@
 
 React and Vite app for Kufr Malik–Ramallah transit.
 
+The public web app is retired: passengers and drivers use the Flutter phone app in
+`mobile/`. GitHub Pages now shows a notice that the app has moved, and only the
+owner tools at `/#/admin` still load the full web build.
+
 ## Local development
 
 Use Node.js 24 and Bun. Install dependencies with `bun install --frozen-lockfile`,
