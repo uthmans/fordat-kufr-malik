@@ -2,6 +2,11 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+    <key>LSApplicationQueriesSchemes</key>
+    <array>
+        <string>whatsapp</string>
+        <string>tel</string>
+    </array>
     <key>NSLocationWhenInUseUsageDescription</key>
     <string>يُشارك موقعك مع الركاب فقط بعد أن تبدأ مشاركة موقع السائق. · Your location is shared with passengers only after you start driver location sharing.</string>
     <key>NSLocationAlwaysAndWhenInUseUsageDescription</key>

@@ -49,6 +49,98 @@ void main() {
     );
   }
 
+  testWidgets(
+    'route and contact buttons fit at 200% text, More tab is for passengers',
+    (tester) async {
+      tester.view.physicalSize = const Size(412, 915);
+      tester.view.devicePixelRatio = 1;
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      final c = AppController();
+      c.ready = true;
+      c.ar = false;
+      c.roster = [fixture()];
+      c.reports = [
+        report(
+          fixture(timestamp: DateTime.now().millisecondsSinceEpoch - 180000),
+        ),
+      ];
+      await tester.pumpWidget(TransitApp(controller: c));
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      expect(find.text('Kufr Malik'), findsOneWidget);
+      expect(find.text('Ramallah'), findsOneWidget);
+      expect(
+        find.text(
+          'No vans are live right now. Grey markers show where vans were last seen.',
+        ),
+        findsOneWidget,
+      );
+      for (final call in tester.widgetList(
+        find.widgetWithText(FilledButton, 'Call'),
+      )) {
+        expect(
+          tester.getSize(find.byWidget(call)).height,
+          greaterThanOrEqualTo(48),
+        );
+      }
+      await tester.tap(find.text('More').last);
+      await tester.pumpAndSettle();
+      expect(find.text('For passengers'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.text('Owner sign-in'),
+        200,
+        scrollable: find.descendant(
+          of: find.byType(SettingsHome),
+          matching: find.byType(Scrollable),
+        ),
+      );
+      expect(find.text('Owner sign-in'), findsOneWidget);
+      expect(find.textContaining('Flutter pilot'), findsNothing);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+      c.dispose();
+    },
+  );
+
+  testWidgets('Arabic route fits at 200% text', (tester) async {
+    tester.view.physicalSize = const Size(412, 915);
+    tester.view.devicePixelRatio = 1;
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    final c = AppController();
+    c.ready = true;
+    c.ar = true;
+    c.roster = [fixture()];
+    c.reports = [
+      report(
+        fixture(timestamp: DateTime.now().millisecondsSinceEpoch - 180000),
+      ),
+    ];
+    await tester.pumpWidget(TransitApp(controller: c));
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+    expect(find.text('كفر مالك'), findsOneWidget);
+    expect(find.text('الموقف'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+    c.dispose();
+  });
+
+  test('WhatsApp opens through its app link, with an optional message', () {
+    expect(
+      whatsApp('970599000000').toString(),
+      'whatsapp://send?phone=970599000000',
+    );
+    expect(
+      whatsApp('970599000000', 'Hello').toString(),
+      'whatsapp://send?phone=970599000000&text=Hello',
+    );
+  });
+
   test('times use one 24-hour format and add the date only for older days', () {
     final now = DateTime(2026, 12, 1, 9, 30).millisecondsSinceEpoch;
     expect(
