@@ -1,6 +1,8 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../app_controller.dart';
@@ -389,27 +391,74 @@ Widget heading(String text) => Padding(
   ),
 );
 
-Future<void> openLink(BuildContext context, Uri uri) async {
+/// Opens [uri] in another app. When a [number] is given and nothing can open
+/// the link (no phone line, WhatsApp not installed), shows that number to copy.
+Future<void> openLink(
+  BuildContext context,
+  Uri uri, {
+  String? number,
+  String? arabicReason,
+  String? englishReason,
+}) async {
+  var opened = false;
   try {
-    if (!await launchUrl(uri, mode: LaunchMode.externalApplication) &&
-        context.mounted) {
-      _cannotOpen(context);
-    }
-  } catch (_) {
-    if (context.mounted) _cannotOpen(context);
+    opened = await launchUrl(uri, mode: LaunchMode.externalApplication);
+  } catch (_) {}
+  if (!opened && context.mounted) {
+    _cannotOpen(context, number, arabicReason, englishReason);
   }
 }
 
-void _cannotOpen(BuildContext context) {
+void _cannotOpen(
+  BuildContext context,
+  String? number,
+  String? arabicReason,
+  String? englishReason,
+) {
   final arabic = Localizations.localeOf(context).languageCode == 'ar';
+  final reason = arabic
+      ? (arabicReason ?? 'تعذر فتح هذا التطبيق.')
+      : (englishReason ?? 'Could not open this app.');
+  final shown = number == null ? null : '+$number';
   ScaffoldMessenger.of(context).showSnackBar(
     SnackBar(
+      duration: const Duration(seconds: 10),
       content: Text(
-        arabic ? 'تعذر فتح هذا التطبيق.' : 'Could not open this app.',
+        shown == null
+            ? reason
+            : arabic
+            // Isolate the number so "+970…" reads left to right inside Arabic.
+            ? '$reason رقم السائق: ${String.fromCharCode(0x2066)}$shown${String.fromCharCode(0x2069)}'
+            : '$reason Driver’s number: $shown',
       ),
+      action: shown == null
+          ? null
+          : SnackBarAction(
+              label: arabic ? 'نسخ الرقم' : 'Copy number',
+              onPressed: () => Clipboard.setData(ClipboardData(text: shown)),
+            ),
     ),
   );
 }
+
+// The app link, not wa.me: wa.me falls back to a browser page when WhatsApp is missing.
+Uri whatsApp(String number, [String? text]) => Uri(
+  scheme: 'whatsapp',
+  host: 'send',
+  queryParameters: {'phone': number, 'text': ?text},
+);
+
+Future<void> openWhatsApp(
+  BuildContext context,
+  String number, [
+  String? text,
+]) => openLink(
+  context,
+  whatsApp(number, text),
+  number: number,
+  arabicReason: 'واتساب غير مثبت على هذا الهاتف.',
+  englishReason: 'WhatsApp is not installed on this phone.',
+);
 
 class ContactButtons extends StatelessWidget {
   final AppController c;
@@ -433,14 +482,20 @@ class ContactButtons extends StatelessWidget {
         FilledButton.icon(
           onPressed: number == null
               ? null
-              : () => openLink(context, Uri(scheme: 'tel', path: '+$number')),
+              : () => openLink(
+                  context,
+                  Uri(scheme: 'tel', path: '+$number'),
+                  number: number,
+                  arabicReason: 'لا يمكن الاتصال من هذا الجهاز.',
+                  englishReason: 'This device can’t place calls.',
+                ),
           icon: const Icon(Icons.phone_outlined),
           label: Text(c.t('اتصال', 'Call')),
         ),
         OutlinedButton.icon(
           onPressed: number == null
               ? null
-              : () => openLink(context, Uri.https('wa.me', '/$number')),
+              : () => openWhatsApp(context, number),
           icon: const Icon(Icons.chat_outlined),
           label: Text(c.t('واتساب', 'WhatsApp')),
         ),
@@ -728,8 +783,14 @@ class RouteDrawing extends StatelessWidget {
     final alternate = reports
         .where((r) => r.driver.data['isDetour'] == true)
         .toList();
-    const row = 36.0;
+    // Van labels grow with the phone's text size instead of clipping.
+    final pill = math.max(
+      28.0,
+      MediaQuery.textScalerOf(context).scale(13) * 1.6 + 8,
+    );
+    final row = pill + 8;
     final road = scheme.onSurface.withValues(alpha: 0.14);
+    final anyLive = corridor.any((r) => r.live(now));
     // Centre line of the road, below one row per van.
     final base = 12.0 + corridor.length * row;
     double fraction(double p) => (c.ar ? 100 - p : p) / 100;
@@ -737,17 +798,28 @@ class RouteDrawing extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
+          // Wraps the legend under the title at large text sizes.
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 12,
+            runSpacing: 4,
             children: [
-              Expanded(
-                child: Text(
-                  c.t('مسار السائقين', 'Driver route'),
-                  style: text.titleMedium,
-                ),
+              Text(
+                c.t('مسار السائقين', 'Driver route'),
+                style: text.titleMedium,
               ),
-              legendDot(context, amber, c.t('مباشر', 'Live')),
-              const SizedBox(width: 12),
-              legendDot(context, scheme.outline, c.t('آخر ظهور', 'Last seen')),
+              Wrap(
+                spacing: 12,
+                children: [
+                  legendDot(context, amber, c.t('مباشر', 'Live')),
+                  legendDot(
+                    context,
+                    scheme.outline,
+                    c.t('آخر ظهور', 'Last seen'),
+                  ),
+                ],
+              ),
             ],
           ),
           const SizedBox(height: 16),
@@ -756,21 +828,32 @@ class RouteDrawing extends StatelessWidget {
             child: LayoutBuilder(
               builder: (context, box) {
                 double x(double p) => 8 + (box.maxWidth - 16) * fraction(p);
+                // A van a few pixels from a stop sits on it, so the stop dot isn't half-covered.
+                double vanX(double p) {
+                  for (final place in route) {
+                    if ((x(p) - x(place.progress)).abs() < 8) {
+                      return x(place.progress);
+                    }
+                  }
+                  return x(p);
+                }
+
                 List<Widget> van(int i) {
                   final r = corridor[i];
                   final p = progressOf(r.driver);
+                  final at = vanX(p);
                   final live = r.live(now);
                   final tone = live ? amber : scheme.outline;
                   return [
                     Positioned(
-                      left: x(p) - 0.5,
-                      top: i * row + 28,
+                      left: at - 0.5,
+                      top: i * row + pill,
                       width: 1,
-                      height: base - i * row - 28,
+                      height: base - i * row - pill,
                       child: ColoredBox(color: tone),
                     ),
                     Positioned(
-                      left: x(p) - 7,
+                      left: at - 7,
                       top: base - 7,
                       child: Container(
                         width: 14,
@@ -787,9 +870,12 @@ class RouteDrawing extends StatelessWidget {
                       right: 0,
                       top: i * row,
                       child: Align(
-                        alignment: Alignment(-1 + 2 * fraction(p), 0),
+                        alignment: Alignment(
+                          -1 + 2 * (at - 8) / (box.maxWidth - 16),
+                          0,
+                        ),
                         child: Container(
-                          height: 28,
+                          height: pill,
                           constraints: BoxConstraints(
                             maxWidth: box.maxWidth * 0.7,
                           ),
@@ -840,7 +926,7 @@ class RouteDrawing extends StatelessWidget {
                 }
 
                 return SizedBox(
-                  height: base + 36,
+                  height: base + 12,
                   child: Stack(
                     children: [
                       Positioned(
@@ -880,22 +966,6 @@ class RouteDrawing extends StatelessWidget {
                             ),
                           ),
                         ),
-                      for (final (label, start) in [
-                        (c.t('كفر مالك', 'Kufr Malik'), true),
-                        (c.t('الموقف', 'Ramallah'), false),
-                      ])
-                        Positioned(
-                          top: base + 12,
-                          left: start != c.ar ? 0 : null,
-                          right: start != c.ar ? null : 0,
-                          child: Text(
-                            label,
-                            style: text.bodySmall?.copyWith(
-                              fontWeight: FontWeight.w500,
-                              color: scheme.onSurfaceVariant,
-                            ),
-                          ),
-                        ),
                       for (var i = 0; i < corridor.length; i++) ...van(i),
                     ],
                   ),
@@ -903,6 +973,43 @@ class RouteDrawing extends StatelessWidget {
               },
             ),
           ),
+          const SizedBox(height: 4),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              for (final (label, end) in [
+                (c.t('كفر مالك', 'Kufr Malik'), TextAlign.start),
+                (c.t('الموقف', 'Ramallah'), TextAlign.end),
+              ])
+                Flexible(
+                  child: Text(
+                    label,
+                    textAlign: end,
+                    style: text.bodySmall?.copyWith(
+                      fontWeight: FontWeight.w500,
+                      color: scheme.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+            ],
+          ),
+          if (!anyLive)
+            Padding(
+              padding: const EdgeInsets.only(top: 12),
+              child: Text(
+                corridor.isEmpty
+                    ? c.t(
+                        'لا توجد سيارات على الخط الآن.',
+                        'No vans are on the route right now.',
+                      )
+                    : c.t(
+                        'لا توجد سيارات مباشرة الآن. العلامات الرمادية تُظهر آخر مكان معروف.',
+                        'No vans are live right now. Grey markers show where vans were last seen.',
+                      ),
+                style: text.bodySmall,
+              ),
+            ),
           if (alternate.isNotEmpty) ...[
             const Divider(height: 32),
             Text(
@@ -968,7 +1075,12 @@ class _ReservationState extends State<Reservation> {
         20,
         20,
         20,
-        MediaQuery.viewInsetsOf(context).bottom + 20,
+        // Keyboard, or else the iPhone home bar, plus breathing room.
+        math.max(
+              MediaQuery.viewInsetsOf(context).bottom,
+              MediaQuery.paddingOf(context).bottom,
+            ) +
+            24,
       ),
       child: SingleChildScrollView(
         child: Column(
@@ -989,6 +1101,7 @@ class _ReservationState extends State<Reservation> {
               maxLength: 60,
               decoration: InputDecoration(
                 labelText: c.t('اسمك / تعديل الاسم', 'Your name / Edit name'),
+                counterText: '',
               ),
             ),
             const SizedBox(height: 12),
@@ -996,14 +1109,26 @@ class _ReservationState extends State<Reservation> {
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
                 IconButton(
+                  iconSize: 36,
                   onPressed: seats > 1 && !prepared
                       ? () => setState(() => seats--)
                       : null,
                   tooltip: c.t('تقليل المقاعد', 'Fewer seats'),
                   icon: const Icon(Icons.remove_circle_outline),
                 ),
-                Text('$seats', style: const TextStyle(fontSize: 24)),
+                SizedBox(
+                  width: 56,
+                  child: Text(
+                    '$seats',
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      fontSize: 28,
+                      fontFeatures: [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                ),
                 IconButton(
+                  iconSize: 36,
                   onPressed: seats < widget.driver.capacity && !prepared
                       ? () => setState(() => seats++)
                       : null,
@@ -1036,10 +1161,7 @@ class _ReservationState extends State<Reservation> {
                           'Hello ${widget.driver.name(false)}, I am ${name.text.trim()} and request $seats seats. Please confirm availability.',
                         );
                         if (context.mounted) {
-                          await openLink(
-                            context,
-                            Uri.https('wa.me', '/$number', {'text': text}),
-                          );
+                          await openWhatsApp(context, number, text);
                         }
                       } catch (_) {
                         if (mounted) {
@@ -1537,7 +1659,12 @@ class _DriverSecurityState extends State<DriverSecurity> {
         20,
         20,
         20,
-        MediaQuery.viewInsetsOf(context).bottom + 20,
+        // Keyboard, or else the iPhone home bar, plus breathing room.
+        math.max(
+              MediaQuery.viewInsetsOf(context).bottom,
+              MediaQuery.paddingOf(context).bottom,
+            ) +
+            24,
       ),
       child: SingleChildScrollView(
         child: Column(
@@ -1668,39 +1795,45 @@ class SettingsHome extends StatelessWidget {
   Widget build(BuildContext context) => ListView(
     padding: const EdgeInsets.all(20),
     children: [
-      heading(c.t('المساعدة', 'Help')),
-      Text(
+      heading(c.t('للركاب', 'For passengers')),
+      for (final line in [
         c.t(
-          'السائق: ابدأ الدوام واسمح باستخدام الموقع. تظهر علامة الموقع أو إشعار أثناء المشاركة. أوقف المشاركة عند الانتهاء.',
-          'Driver: start your shift and allow location. A location indicator or notification appears during sharing. Stop sharing when finished.',
+          'مباشر (برتقالي): أرسل السائق موقعه خلال آخر دقيقتين.',
+          'Live (amber): the driver sent their location in the last 2 minutes.',
         ),
-      ),
-      const SizedBox(height: 16),
-      Text(
         c.t(
-          'قد يوقف النظام التتبع إذا أغلقت التطبيق بالقوة أو ألغيت الإذن. لا ننشر المواقع القديمة كتحديث مباشر.',
-          'Force-stopping the app or revoking permission can stop tracking. Old locations are never published as live.',
+          'آخر ظهور (رمادي): آخر مكان معروف للسيارة. قد لا تكون تعمل الآن، فاتصل بالسائق للتأكد.',
+          'Last seen (grey): where the van was last known. It may not be running now, so call the driver to check.',
         ),
-      ),
-      const SizedBox(height: 16),
-      Text(
         c.t(
-          'الطلبات والسجل محلية على هذا الهاتف. تغيير التطبيق لا ينقل سجل المتصفح تلقائياً.',
-          'Requests and history stay on this phone. Browser history is not automatically imported.',
+          'طلب مقعد يجهّز رسالة واتساب للسائق. هذا طلب وليس حجزاً: انتظر تأكيد السائق.',
+          'Request seats prepares a WhatsApp message to the driver. It is a request, not a booking: wait for the driver to confirm.',
         ),
-      ),
-      const SizedBox(height: 16),
-      OutlinedButton.icon(
-        onPressed: () => Navigator.of(context)
-            .push(MaterialPageRoute<void>(builder: (_) => OwnerPortal(c: c))),
-        icon: const Icon(Icons.admin_panel_settings_outlined),
-        label: Text(c.t('بوابة المسؤول الآمنة', 'Secure owner portal')),
-      ),
-      const SizedBox(height: 16),
-      Text(
         c.t(
-          'نسخة Flutter تجريبية — يلزم اختبار التتبع على Android وiPhone قبل توزيعها.',
-          'Flutter pilot — Android and iPhone tracking must be tested before distribution.',
+          'اسحب الصفحة الرئيسية للأسفل لتحديثها. طلباتك محفوظة على هذا الهاتف فقط.',
+          'Pull down on Home to refresh. Your requests are saved on this phone only.',
+        ),
+      ])
+        Padding(padding: const EdgeInsets.only(bottom: 12), child: Text(line)),
+      heading(c.t('للسائقين', 'For drivers')),
+      for (final line in [
+        c.t(
+          'ابدأ الدوام واسمح باستخدام الموقع "طوال الوقت". تظهر علامة الموقع أو إشعار أثناء المشاركة. أوقف المشاركة عند الانتهاء.',
+          'Start your shift and allow location "All the time". A location indicator or notification appears while sharing. Stop sharing when you finish.',
+        ),
+        c.t(
+          'قد يتوقف التتبع إذا أغلقت التطبيق بالقوة أو ألغيت الإذن. لا ننشر المواقع القديمة كتحديث مباشر.',
+          'Force-stopping the app or removing the permission can stop tracking. Old locations are never shown as live.',
+        ),
+      ])
+        Padding(padding: const EdgeInsets.only(bottom: 12), child: Text(line)),
+      const SizedBox(height: 24),
+      Align(
+        alignment: AlignmentDirectional.centerStart,
+        child: TextButton(
+          onPressed: () => Navigator.of(context)
+              .push(MaterialPageRoute<void>(builder: (_) => OwnerPortal(c: c))),
+          child: Text(c.t('دخول المالك', 'Owner sign-in')),
         ),
       ),
     ],
