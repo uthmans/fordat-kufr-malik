@@ -89,6 +89,8 @@ class _TransitAppState extends State<TransitApp> with WidgetsBindingObserver {
               ),
               TextButton(
                 onPressed: () {
+                  // A message in the old language would otherwise stay on screen.
+                  ScaffoldMessenger.of(context).hideCurrentSnackBar();
                   c.ar = !c.ar;
                   unawaited(c.persist());
                   setState(() {});
@@ -423,6 +425,8 @@ void _cannotOpen(
   ScaffoldMessenger.of(context).showSnackBar(
     SnackBar(
       duration: const Duration(seconds: 10),
+      // A snackbar with a button stays forever by default; this one is only a hint.
+      persist: false,
       content: Text(
         shown == null
             ? reason

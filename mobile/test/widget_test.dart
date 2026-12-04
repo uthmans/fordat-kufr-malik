@@ -130,6 +130,40 @@ void main() {
     c.dispose();
   });
 
+  testWidgets('the cannot-call message shows the number and goes away', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final c = AppController();
+    c.ready = true;
+    c.ar = false;
+    c.roster = [fixture()];
+    await tester.pumpWidget(TransitApp(controller: c));
+    await tester.pump();
+    final call = find.widgetWithText(FilledButton, 'Call').first;
+    await tester.ensureVisible(call);
+    await tester.tap(call);
+    // The launch attempt fails asynchronously in tests (no platform to open it).
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 200)),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(
+      find.textContaining('This device can’t place calls.'),
+      findsOneWidget,
+    );
+    expect(find.text('Copy number'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 11));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('This device can’t place calls.'), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+    c.dispose();
+  });
+
   test('WhatsApp opens through its app link, with an optional message', () {
     expect(
       whatsApp('970599000000').toString(),
