@@ -242,7 +242,8 @@ ThemeData transitTheme(bool dark) {
       ),
       bodyLarge: const TextStyle(fontSize: 16, height: 1.6),
       bodyMedium: TextStyle(fontSize: 15, height: 1.6, color: ink),
-      bodySmall: TextStyle(fontSize: 13, height: 1.5, color: muted),
+      // Small text carries key facts (last seen, why nothing is live): about 7:1 contrast, not the bare 4.5:1.
+      bodySmall: TextStyle(fontSize: 13, height: 1.5, color: soft),
       labelLarge: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500),
     ),
     appBarTheme: AppBarTheme(
