@@ -17,6 +17,9 @@ Json publicationOperations(Driver driver) => {
       entry.key: entry.value,
 };
 
+// Location-only updates go out this often, so passengers see the van move.
+const locationEveryMs = 15000;
+
 class ReliablePublisher {
   final Future<Report?> Function(String) read;
   final Future<Report> Function(Driver, int?) send;
@@ -126,7 +129,7 @@ class ReliablePublisher {
       if (_baseline != null &&
           canonical(publicationOperations(snapshot)) ==
               canonical(publicationOperations(_baseline!.driver)) &&
-          clock() - _lastSent < 60000) {
+          clock() - _lastSent < locationEveryMs) {
         return;
       }
       _attempt = snapshot;

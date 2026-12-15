@@ -160,8 +160,8 @@ class AppController extends ChangeNotifier {
           epoch() >= _nextRestore) {
         unawaited(restore());
       }
-      if ((!online && epoch() - _lastRead >= 30000) ||
-          epoch() - _lastRead >= 300000) {
+      // Realtime pushes changes instantly; this poll covers a dropped connection.
+      if (epoch() - _lastRead >= (online ? 15000 : 30000)) {
         unawaited(refresh());
       }
       if (owner != null &&
