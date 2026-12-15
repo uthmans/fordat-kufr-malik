@@ -164,4 +164,39 @@ void main() {
     expect(sends, 1);
     expect(p.active, isFalse);
   });
+  test('a moving van sends its location every 15 seconds', () async {
+    var now = epoch(), sends = 0;
+    final start = fixture(timestamp: now - 1000);
+    final p = ReliablePublisher(
+      read: (_) async => null,
+      send: (d, revision) async {
+        sends++;
+        return report(d, revision: (revision ?? 0) + 1, received: now);
+      },
+      saved: (_) {},
+      state: (_, _) {},
+      clock: () => now,
+    );
+    Driver moved(int ms) => start.copy({
+      'currentLocation': {
+        'lat': 31.984 + ms / 1e8,
+        'lng': 35.3115,
+        'accuracy': 10,
+        'timestamp': now,
+      },
+    });
+    p.start('driver-1', report(start, received: now));
+    now += 5000;
+    p.queue(moved(5000));
+    await p.flush();
+    expect(sends, 1, reason: 'first fix after sharing starts goes out');
+    now += 5000;
+    p.queue(moved(10000));
+    await p.flush();
+    expect(sends, 1, reason: 'not more often than every 15 seconds');
+    now += 11000;
+    p.queue(moved(21000));
+    await p.flush();
+    expect(sends, 2);
+  });
 }
