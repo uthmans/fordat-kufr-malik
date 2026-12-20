@@ -21,7 +21,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: supabase/setup-cli@v1
+      - uses: supabase/setup-cli@v3
         with: { version: 2.84.2, github-token: "${{ secrets.GITHUB_TOKEN }}" }
       - name: Start local stack (applies migrations)
         run: supabase start -x studio,imgproxy,inbucket,realtime,storage-api,edge-runtime,logflare,vector,supavisor
@@ -46,7 +46,7 @@ jobs:
       SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
     steps:
       - uses: actions/checkout@v4
-      - uses: supabase/setup-cli@v1
+      - uses: supabase/setup-cli@v3
         with: { version: 2.84.2, github-token: "${{ secrets.GITHUB_TOKEN }}" }
       - run: supabase link --project-ref pwrsxqlunxntvqholhiz
       - run: supabase db push
