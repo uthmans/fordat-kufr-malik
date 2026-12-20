@@ -38,7 +38,7 @@ jobs:
       - name: Select artifact name
         id: artifact-name
         run: echo "name=github-pages-${{ github.run_attempt }}" >> "$GITHUB_OUTPUT"
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/upload-pages-artifact@v5
         if: github.event_name != 'pull_request'
         with:
           name: ${{ steps.artifact-name.outputs.name }}
