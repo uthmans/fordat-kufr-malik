@@ -47,7 +47,7 @@ jobs:
         working-directory: mobile
       - run: flutter build apk --debug --no-pub
         working-directory: mobile
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: android-pilot-debug-apk
           path: mobile/build/app/outputs/flutter-apk/app-debug.apk
@@ -68,7 +68,7 @@ jobs:
       - name: Package unsigned iPhone build
         run: ditto -c -k --sequesterRsrc --keepParent build/ios/iphoneos/Runner.app build/ios/iphoneos/Runner-unsigned.zip
         working-directory: mobile
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: ios-unsigned-build-needs-apple-signing
           path: mobile/build/ios/iphoneos/Runner-unsigned.zip
