@@ -1,0 +1,14 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      { "matcher": "Edit|Write", "hooks": [{ "type": "command", "command": "node .claude/hooks/guard.mjs" }] },
+      { "matcher": "Bash", "hooks": [{ "type": "command", "command": "node .claude/hooks/guard.mjs" }] }
+    ],
+    "PostToolUse": [
+      { "matcher": "Edit|Write", "hooks": [{ "type": "command", "command": "node .claude/hooks/after-edit.mjs" }] }
+    ],
+    "Stop": [
+      { "hooks": [{ "type": "command", "command": "bun test src/utils" }] }
+    ]
+  }
+}

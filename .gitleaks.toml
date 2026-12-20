@@ -1,0 +1,10 @@
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Public by design: Supabase publishable key (protected by RLS) and a localStorage key name"
+paths = [
+  '''src/config/sharedBackend\.ts''',
+  '''src/context/TransitContext\.tsx''',
+  '''mobile/lib/data/config\.dart''',
+]
