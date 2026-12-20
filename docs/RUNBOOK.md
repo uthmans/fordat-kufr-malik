@@ -38,5 +38,12 @@ attaches it to a GitHub pre-release. Install it per `mobile/TESTING.md`. iPhone 
 stay unsigned until Apple signing is set up.
 
 ## Driver phone numbers
-Numbers currently ship in `mobile/assets/roster.json` and `src/data/initialDrivers.ts`.
-Moving them to the backend so they are not in the public repo is planned work.
+Numbers are **not** in the repo. They live in `public.transit_driver_directory`
+(created by migration `20261220150000_driver_directory.sql`, readable by the app,
+writable only by the service role). The phone app fetches them at start-up; if the
+fetch fails the contact buttons stay disabled until a later refresh succeeds.
+- Load or change numbers by running SQL in the Supabase SQL editor. The first load file
+  is kept privately at `../outputs/private-transit/driver-phones.sql` (never commit it).
+- Order when releasing: apply the migration, run the load file, then ship the new app.
+  Older installed apps still carry the numbers they were built with.
+- `src/data/initialDrivers.ts` and the tests only contain fake `+97259000000x` numbers.

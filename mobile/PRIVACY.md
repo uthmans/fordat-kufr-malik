@@ -1,15 +1,19 @@
 # Privacy notice — Kufr Malik Transit
 
-Status: **ready for owner review**. The items marked TODO need the operator's own
-details or decisions and must be completed before this is published or used in the
-Google Play / Apple privacy forms.
+Status: **ready for owner review** before it is published or used in the Google Play /
+Apple privacy forms. Items marked TODO still need the operator's decision.
 
 ## Who runs this
-Operator: TODO (name and contact email or phone for privacy questions).
+Operator: Uthman Salama.
+
+Privacy questions or requests: open an issue at
+https://github.com/uthmans/fordat-kufr-malik/issues (do not post personal details
+there; say you want to be contacted and the operator will arrange a private reply).
+Drivers can also ask the operator directly.
 
 ## What passengers see
 Passengers need no account. They can see, for drivers who are on duty: name,
-published business phone number, last reported location, direction, duty status,
+business phone number (stored in the backend directory, not in the app), last reported location, direction, duty status,
 seat count and announcements. The latest report may remain as a labelled
 "last seen" report after updates stop. Going off duty clears precise coordinates.
 If a driver's phone is offline, an off-duty report may not reach the server.
@@ -35,8 +39,16 @@ Supabase (hosting and database), WhatsApp (only when the user sends a message), 
 the phone operating system's location services.
 
 ## Retention and deletion
-TODO: state how long driver location history and sessions are kept and how a driver
-can ask for deletion (check the backend's operational logs before filling this in).
+- Location and status: the backend keeps only each driver's **latest** report (one row
+  per driver). There is no location history table. Each new report replaces the last,
+  and going off duty clears the coordinates.
+- Sign-in sessions last up to 90 days and are deleted about a day after they expire.
+  Failed-login counters are deleted after a day.
+- Phone numbers are kept in the driver directory until the driver is removed.
+- Supabase may keep its own request logs under its plan terms. TODO: operator to confirm
+  the log retention shown in the Supabase dashboard.
+- Deletion: a driver asks the operator to be removed. The operator then deletes that
+  driver's directory entry, credentials and latest report.
 
 ## Contact and changes
-TODO: contact route. Material changes will be reflected in this file.
+Material changes will be reflected in this file.

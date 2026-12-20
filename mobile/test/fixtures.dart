@@ -10,6 +10,7 @@ Driver fixture({int? timestamp, int passengers = 5, bool duty = true}) {
   );
   return Driver.parse({
     ...value,
+    'phone': '+972590000001',
     'isOnDuty': duty,
     'gpsMode': 'live',
     'passengers': passengers,

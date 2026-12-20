@@ -130,7 +130,7 @@ test('last-seen cards retain contacts while hiding old seat counts and departure
     const driver = live({ departureCountdown: 'in_5_mins' as const, departureCountdownSetAt: now });
     const html = renderToStaticMarkup(<PassengerDriverCard driver={driver} now={now + 180000} isAr={isAr} demo={false} lastSeen onWhatsApp={() => {}} />);
     assert.ok(html.includes(isAr ? 'آخر ظهور' : 'Last seen 3 minutes ago'));
-    assert.ok(html.includes('href="tel:+972597073155"')); assert.ok(html.includes(isAr ? 'واتساب' : 'WhatsApp'));
+    assert.ok(html.includes('href="tel:+972590000001"')); assert.ok(html.includes(isAr ? 'واتساب' : 'WhatsApp'));
     assert.ok(!html.includes('2 seats')); assert.ok(!html.includes('Departing in 5 mins'));
     const map = renderToStaticMarkup(<RouteVisualizer drivers={[driver]} now={now + 180000} language={isAr ? 'ar' : 'en'} staleDriverIds={[driver.id]} />);
     assert.ok(map.includes(isAr ? 'آخر ظهور' : 'Last seen')); assert.ok(!map.includes('5/7'));

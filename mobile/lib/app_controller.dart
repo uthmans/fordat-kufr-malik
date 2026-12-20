@@ -110,6 +110,7 @@ class AppController extends ChangeNotifier {
     final source =
         jsonDecode(await rootBundle.loadString('assets/roster.json')) as List;
     roster = source.map(Driver.parse).toList();
+    await _loadDirectory();
     final saved = await store.load();
     ar = saved['ar'] != false;
     dark = saved['dark'] == true;
@@ -203,10 +204,20 @@ class AppController extends ChangeNotifier {
     }
   }
 
+  Future<void> _loadDirectory() async {
+    final phones = await api.directory();
+    if (phones.isEmpty) return;
+    roster = [
+      for (final d in roster)
+        phones[d.id] == null ? d : d.copy({'phone': phones[d.id]}),
+    ];
+  }
+
   Future<void> refresh() async {
     if (_reading || _disposed) return;
     _reading = true;
     try {
+      if (roster.any((d) => d.phone.isEmpty)) await _loadDirectory();
       final next = await api.feed();
       if (_disposed) return;
       reports = next;

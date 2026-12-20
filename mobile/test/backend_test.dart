@@ -8,6 +8,24 @@ import 'package:kufr_malik_transit/data/backend.dart';
 import 'fixtures.dart';
 
 void main() {
+  test('phone directory keeps only valid driver rows and fails closed', () async {
+    final api = TransitApi(
+      client: MockClient((request) async {
+        expect(request.url.path, '/rest/v1/transit_driver_directory');
+        return http.Response(
+          jsonEncode([
+            {'driver_id': 'driver-1', 'phone': '+972590000001'},
+            {'driver_id': 'driver-9', 'phone': '+972590000009'},
+            {'driver_id': 'driver-2', 'phone': 'not a number'},
+          ]),
+          200,
+        );
+      }),
+    );
+    expect(await api.directory(), {'driver-1': '+972590000001'});
+    final down = TransitApi(client: MockClient((_) async => http.Response('x', 500)));
+    expect(await down.directory(), isEmpty);
+  });
   test(
     'native sign-in sends normalized PIN only to the private login endpoint',
     () async {
