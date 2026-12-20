@@ -43,6 +43,9 @@ class FakeApi extends TransitApi {
   @override
   Future<List<Report>> feed({String? driverId}) async =>
       remote == null ? [] : [remote!];
+  Map<String, String> phones = {};
+  @override
+  Future<Map<String, String>> directory() async => phones;
   @override
   Future<Report?> one(String id) async => remote;
   @override
@@ -111,6 +114,25 @@ class FakeUnlock extends PhoneUnlock {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  test('driver phone numbers come from the backend directory, not the app bundle', () async {
+    final api = FakeApi();
+    final bare = AppController(api: api, store: MemoryStore(), gps: FakeGps(), unlock: FakeUnlock());
+    try {
+      await bare.initialize();
+      expect(bare.roster.every((d) => d.phone.isEmpty), isTrue);
+    } finally {
+      bare.dispose();
+    }
+    api.phones = {'driver-1': '+972590000001'};
+    final c = AppController(api: api, store: MemoryStore(), gps: FakeGps(), unlock: FakeUnlock());
+    try {
+      await c.initialize();
+      expect(c.roster.firstWhere((d) => d.id == 'driver-1').phone, '+972590000001');
+      expect(c.roster.firstWhere((d) => d.id == 'driver-2').phone, isEmpty);
+    } finally {
+      c.dispose();
+    }
+  });
   test(
     'revoking location permission stops native tracking and publication',
     () async {

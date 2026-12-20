@@ -15,7 +15,7 @@ test('simple passenger cards show confirmed seats and both contact actions', () 
   for (const isAr of [true, false]) {
     const html = render({}, isAr);
     assert.ok(html.includes(isAr ? 'مقعدان' : '2 seats'));
-    assert.ok(html.includes('href="tel:+972597073155"'));
+    assert.ok(html.includes('href="tel:+972590000001"'));
     assert.ok(html.includes(isAr ? 'واتساب علاء حمايل' : 'WhatsApp Alaa Hamayel'));
   }
 });

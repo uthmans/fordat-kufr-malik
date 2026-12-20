@@ -8,10 +8,10 @@ void main() {
     expect(normalizePin(' ٠۱۲٣٤۵٦٧ '), '01234567');
   });
   test('regional call and WhatsApp destinations normalize identically', () {
-    for (final number in ['+972597073155', '00972597073155', '+٩٧٢٥٩٧٠٧٣١٥٥']) {
-      expect(phoneDigits(number), '972597073155');
+    for (final number in ['+972590000001', '00972590000001', '+٩٧٢٥٩٠٠٠٠٠٠١']) {
+      expect(phoneDigits(number), '972590000001');
     }
-    expect(phoneDigits('0597073155'), '970597073155');
+    expect(phoneDigits('0590000001'), '970590000001');
     expect(phoneDigits('1234'), isNull);
   });
   test('public snapshots drop all private fields', () {

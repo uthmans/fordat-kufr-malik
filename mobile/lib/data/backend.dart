@@ -110,6 +110,35 @@ class TransitApi {
     }
   }
 
+  /// Driver phone numbers are stored in the backend, not in the app or repo.
+  /// Returns an empty map when unavailable; contact buttons then stay disabled.
+  Future<Map<String, String>> directory() async {
+    try {
+      final response = await client
+          .get(
+            Uri.parse(
+              '$backendUrl/rest/v1/transit_driver_directory',
+            ).replace(queryParameters: {'select': 'driver_id,phone'}),
+            headers: {'apikey': publicKey},
+          )
+          .timeout(const Duration(seconds: 15));
+      if (response.statusCode != 200) return {};
+      final phones = <String, String>{};
+      for (final row in jsonDecode(utf8.decode(response.bodyBytes)) as List) {
+        final id = row['driver_id'], phone = row['phone'];
+        if (id is String &&
+            phone is String &&
+            RegExp(r'^driver-[1-8]$').hasMatch(id) &&
+            phoneDigits(phone) != null) {
+          phones[id] = phone;
+        }
+      }
+      return phones;
+    } catch (_) {
+      return {};
+    }
+  }
+
   Future<Report?> one(String id) async {
     final rows = await feed(driverId: id);
     return rows.isEmpty ? null : rows.single;
