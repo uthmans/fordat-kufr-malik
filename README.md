@@ -6,6 +6,12 @@ The public web app is retired: passengers and drivers use the Flutter phone app 
 `mobile/`. GitHub Pages now shows a notice that the app has moved, and only the
 owner tools at `/#/admin` still load the full web build.
 
+## Documentation
+
+- [Architecture and runbook](docs/RUNBOOK.md): parts, CI checks, access codes, backend deploys, test releases
+- [Phone app](mobile/README.md), [two-phone test](mobile/TESTING.md), [privacy notice](mobile/PRIVACY.md)
+- Licensed under the [MIT License](LICENSE)
+
 ## Local development
 
 Use Node.js 24 and Bun. Install dependencies with `bun install --frozen-lockfile`,
