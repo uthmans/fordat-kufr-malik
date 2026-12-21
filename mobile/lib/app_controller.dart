@@ -434,14 +434,19 @@ class AppController extends ChangeNotifier {
       publisher.start(id, remote);
       _movementAnchor = null;
       gpsDebug = 'no GPS reading yet';
-      unawaited(
-        gps.describe().then((status) {
-          if (gpsDebug == 'no GPS reading yet') {
-            gpsDebug = 'no GPS reading yet ($status)';
-            _emit();
-          }
-        }),
-      );
+      unawaited(() async {
+        bool waiting() => gpsDebug?.startsWith('no GPS reading yet') ?? false;
+        final status = await gps.describe();
+        if (waiting()) {
+          gpsDebug = 'no GPS reading yet ($status)';
+          _emit();
+        }
+        final probe = await gps.probe();
+        if (waiting()) {
+          gpsDebug = 'no GPS reading yet ($status; $probe)';
+          _emit();
+        }
+      }());
       _positions = gps.positions().listen(
         (fix) {
           if (generation != _generation ||

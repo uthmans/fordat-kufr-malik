@@ -102,26 +102,45 @@ class PhoneLocation {
     }
   }
 
-  // Some phones never deliver fixes through Google's fused provider and give no
-  // error. If nothing arrives within 20 s on Android, retry with the plain
-  // Android location manager.
+  /// One-shot position request, to tell "stream broken" from "no signal".
+  Future<String> probe() async {
+    try {
+      final p = await Geolocator.getCurrentPosition(
+        locationSettings: const LocationSettings(
+          accuracy: LocationAccuracy.high,
+          timeLimit: Duration(seconds: 15),
+        ),
+      );
+      return 'one-shot ok, accuracy ${p.accuracy.round()} m';
+    } catch (e) {
+      return 'one-shot failed: ${e.runtimeType}';
+    }
+  }
+
+  // Some phones never deliver fixes and give no error. On Android, if nothing
+  // arrives in 20 s retry with the plain location manager, and after 40 s with
+  // no foreground-service notification at all.
   Stream<Json> positions() {
     final out = StreamController<Json>();
     StreamSubscription<Json>? sub;
     Timer? timer;
-    void start(bool forceManager) {
-      sub = _fixes(forceManager).listen((fix) {
+    void start(bool forceManager, bool foreground) {
+      sub = _fixes(forceManager, foreground).listen((fix) {
         timer?.cancel();
         out.add(fix);
       }, onError: out.addError);
     }
 
     out.onListen = () {
-      start(false);
+      start(false, true);
       if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
         timer = Timer(const Duration(seconds: 20), () {
           sub?.cancel();
-          start(true);
+          start(true, true);
+          timer = Timer(const Duration(seconds: 20), () {
+            sub?.cancel();
+            start(false, false);
+          });
         });
       }
     };
@@ -132,7 +151,7 @@ class PhoneLocation {
     return out.stream;
   }
 
-  Stream<Json> _fixes(bool forceManager) {
+  Stream<Json> _fixes(bool forceManager, bool foreground) {
     final LocationSettings settings;
     if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
       settings = AndroidSettings(
@@ -141,12 +160,14 @@ class PhoneLocation {
         forceLocationManager: forceManager,
         // Uploads are at most once a minute and a fix stays fresh for 2 minutes.
         intervalDuration: const Duration(seconds: 15),
-        foregroundNotificationConfig: const ForegroundNotificationConfig(
-          notificationTitle: 'سرفيس كفر مالك · Kufr Malik Transit',
-          notificationText:
-              'مشاركة موقع السائق مفعّلة · Driver location sharing is on',
-          enableWakeLock: true,
-        ),
+        foregroundNotificationConfig: foreground
+            ? const ForegroundNotificationConfig(
+                notificationTitle: 'سرفيس كفر مالك · Kufr Malik Transit',
+                notificationText:
+                    'مشاركة موقع السائق مفعّلة · Driver location sharing is on',
+                enableWakeLock: true,
+              )
+            : null,
       );
     } else if (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS) {
       settings = AppleSettings(
