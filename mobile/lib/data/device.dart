@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
@@ -89,12 +90,55 @@ class PhoneLocation {
       ? Geolocator.openLocationSettings()
       : Geolocator.openAppSettings();
 
+  /// Short description of the phone's location state, for the on-screen diagnostic.
+  Future<String> describe() async {
+    try {
+      final service = await Geolocator.isLocationServiceEnabled();
+      final permission = await Geolocator.checkPermission();
+      final accuracy = await Geolocator.getLocationAccuracy();
+      return 'location ${service ? 'on' : 'off'}, permission ${permission.name}, ${accuracy.name}';
+    } catch (_) {
+      return 'status unknown';
+    }
+  }
+
+  // Some phones never deliver fixes through Google's fused provider and give no
+  // error. If nothing arrives within 20 s on Android, retry with the plain
+  // Android location manager.
   Stream<Json> positions() {
+    final out = StreamController<Json>();
+    StreamSubscription<Json>? sub;
+    Timer? timer;
+    void start(bool forceManager) {
+      sub = _fixes(forceManager).listen((fix) {
+        timer?.cancel();
+        out.add(fix);
+      }, onError: out.addError);
+    }
+
+    out.onListen = () {
+      start(false);
+      if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+        timer = Timer(const Duration(seconds: 20), () {
+          sub?.cancel();
+          start(true);
+        });
+      }
+    };
+    out.onCancel = () async {
+      timer?.cancel();
+      await sub?.cancel();
+    };
+    return out.stream;
+  }
+
+  Stream<Json> _fixes(bool forceManager) {
     final LocationSettings settings;
     if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
       settings = AndroidSettings(
         accuracy: LocationAccuracy.high,
         distanceFilter: 0,
+        forceLocationManager: forceManager,
         // Uploads are at most once a minute and a fix stays fresh for 2 minutes.
         intervalDuration: const Duration(seconds: 15),
         foregroundNotificationConfig: const ForegroundNotificationConfig(
