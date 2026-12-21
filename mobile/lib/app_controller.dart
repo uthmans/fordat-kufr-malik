@@ -36,6 +36,8 @@ class AppController extends ChangeNotifier {
   double demoProgress = 0;
   String? _adminToken;
   bool _disposed = false, _reading = false, _starting = false;
+  // Last GPS reading, shown while waiting so a stuck start can be diagnosed.
+  String? gpsDebug;
   int _generation = 0,
       _trackingGeneration = 0,
       _adminGeneration = 0,
@@ -431,6 +433,7 @@ class AppController extends ChangeNotifier {
       });
       publisher.start(id, remote);
       _movementAnchor = null;
+      gpsDebug = 'no GPS reading yet';
       _positions = gps.positions().listen(
         (fix) {
           if (generation != _generation ||
@@ -438,6 +441,9 @@ class AppController extends ChangeNotifier {
               owner?.id != id) {
             return;
           }
+          final accuracy = (fix['accuracy'] as num?)?.round();
+          final age = (epoch() - (fix['timestamp'] as num).toInt()) ~/ 1000;
+          gpsDebug = 'last reading: accuracy $accuracy m, $age s old';
           final before = owner!;
           owner = applyFix(
             before,
@@ -461,6 +467,7 @@ class AppController extends ChangeNotifier {
           _emit();
         },
         onError: (Object failure) {
+          gpsDebug = 'GPS error: $failure';
           if (terminalLocationError(failure)) {
             publisher.stop();
           }

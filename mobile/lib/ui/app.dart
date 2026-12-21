@@ -1351,6 +1351,11 @@ class _DriverHomeState extends State<DriverHome> {
                   Expanded(child: Text(sharingLabel(c))),
                 ],
               ),
+              if (c.gpsDebug != null && c.sharingState != 'live')
+                Text(
+                  c.gpsDebug!,
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
               if (c.sharingState == 'location_error')
                 TextButton(
                   onPressed: () => c.gps.openSettings('location_error'),
