@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:local_auth/local_auth.dart';
@@ -83,6 +84,19 @@ class PhoneLocation {
     // Approximate fixes (over 100 m) are always rejected, so sharing would wait forever.
     if (await Geolocator.getLocationAccuracy() == LocationAccuracyStatus.reduced) {
       throw const ApiFailure('location_approximate');
+    }
+    await _askForNotifications();
+  }
+
+  // Asked before the foreground service starts, so its notification shows.
+  // Sharing still works if the driver says no.
+  Future<void> _askForNotifications() async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
+    try {
+      await const MethodChannel('kufr_malik/notifications')
+          .invokeMethod<void>('request');
+    } catch (_) {
+      /* No notification is not a reason to block sharing. */
     }
   }
 
