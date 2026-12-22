@@ -646,7 +646,7 @@ class DriverCard extends StatelessWidget {
                 : lastSeenLabel(d.fixTime, now, c.ar),
             style: text.bodyMedium?.copyWith(color: soft),
           ),
-          if (d.fixTime > 0 && d.data['isDetour'] != true) ...[
+          if (d.fixTime > 0) ...[
             const SizedBox(height: 12),
             RouteStrip(ar: c.ar, live: live, progress: progressOf(d)),
           ],
@@ -782,9 +782,8 @@ class RouteDrawing extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
     final now = epoch();
-    final corridor = reports
-        .where((r) => r.driver.data['isDetour'] != true)
-        .toList();
+    // Off-route vans stay on the line, at its nearest point; they are named below.
+    final corridor = reports;
     final alternate = reports
         .where((r) => r.driver.data['isDetour'] == true)
         .toList();
@@ -1019,8 +1018,8 @@ class RouteDrawing extends StatelessWidget {
             const Divider(height: 32),
             Text(
               c.t(
-                'مسارات بديلة — خارج الخط المرسوم',
-                'Alternative routes — outside the drawn corridor',
+                'على طريق بديل — يظهرون عند أقرب نقطة على الخط',
+                'On another road — shown at the nearest point on the line',
               ),
               style: text.bodyMedium?.copyWith(fontWeight: FontWeight.w500),
             ),

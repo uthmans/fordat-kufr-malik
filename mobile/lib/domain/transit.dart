@@ -334,7 +334,7 @@ double distance(double lat1, double lng1, double lat2, double lng2) {
   return (progress: progress, distance: closest);
 }
 
-// Off-corridor fixes keep their actual place and never get a main-route marker.
+// Off-corridor fixes keep their actual place name and are flagged isDetour.
 Driver applyFix(Driver driver, Json fix, int now, {Json? movementAnchor}) {
   final lat = (fix['lat'] as num).toDouble(),
       lng = (fix['lng'] as num).toDouble();
@@ -456,6 +456,8 @@ String canonical(dynamic value) {
       return {for (final k in keys) k: sort(v[k])};
     }
     if (v is List) return v.map(sort).toList();
+    // The server echoes 0.0 as 0, which must still compare equal.
+    if (v is double && v.isFinite && v == v.truncateToDouble()) return v.toInt();
     return v;
   }
 

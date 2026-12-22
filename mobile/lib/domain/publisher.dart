@@ -96,10 +96,15 @@ class ReliablePublisher {
           throw const ApiFailure('invalid_request');
         }
         if (remote?.revision != _baseline?.revision) {
-          if (remote == null ||
-              _attempt == null ||
-              canonical(remote.driver.snapshot) !=
-                  canonical(_attempt!.snapshot)) {
+          // Only ask the driver to choose when a choice would change something;
+          // a differing location alone is replaced by the next fix.
+          final theirs = remote == null
+              ? null
+              : canonical(operationalSettings(remote.driver));
+          if (theirs == null ||
+              ![_pending, _attempt].any(
+                (d) => d != null && canonical(operationalSettings(d)) == theirs,
+              )) {
             stop();
             state('conflict', remote);
             return;
@@ -111,7 +116,18 @@ class ReliablePublisher {
       }
       final pending = _pending;
       if (pending == null) {
-        state('waiting', null);
+        // Back from the background with nothing new to send.
+        final sent = _baseline?.driver;
+        state(
+          sent == null
+              ? 'waiting'
+              : !sent.duty
+              ? 'off_duty'
+              : sent.fresh(clock())
+              ? 'live'
+              : 'gps_stale',
+          null,
+        );
         return;
       }
       final snapshot = pending.publishable(clock());

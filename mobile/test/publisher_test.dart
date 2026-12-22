@@ -95,6 +95,42 @@ void main() {
       expect(sends, 1);
     },
   );
+  test('coming back after a lost reply does not ask the driver to choose', () async {
+    var now = epoch(), sends = 0;
+    String state = '';
+    Report? remote;
+    final moving = fixture();
+    final parked = moving.copy({
+      'currentLocation': {...moving.location, 'speed': 0.0, 'accuracy': 12.0},
+    });
+    final p = ReliablePublisher(
+      read: (_) async => remote,
+      send: (d, _) async {
+        sends++;
+        // The server echoes whole numbers without the decimal point.
+        remote = report(
+          d.copy({
+            'currentLocation': {...d.location, 'speed': 0, 'accuracy': 12},
+          }),
+          revision: 7,
+        );
+        throw const ApiFailure('unavailable');
+      },
+      saved: (_) {},
+      state: (s, _) => state = s,
+      clock: () => now,
+    );
+    p.start('driver-1', null);
+    p.queue(parked);
+    await p.flush();
+    now += 2000;
+    await p.flush();
+    expect(state, 'live');
+    expect(sends, 1);
+    p.reconnect();
+    await p.flush();
+    expect(state, 'live');
+  });
   test('a competing phone never gets overwritten during recovery', () async {
     var now = epoch(), sends = 0;
     String state = '';
