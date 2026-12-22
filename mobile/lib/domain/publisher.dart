@@ -35,6 +35,7 @@ class ReliablePublisher {
   }) : clock = clock ?? epoch;
   int _generation = 0, _retryAt = 0, _failures = 0, _lastSent = 0;
   String? _owner;
+  int? _startRevision;
   Report? _baseline;
   Driver? _pending, _attempt;
   bool _busy = false, _recover = false;
@@ -43,6 +44,7 @@ class ReliablePublisher {
     stop();
     _owner = id;
     _baseline = baseline;
+    _startRevision = baseline?.revision;
     _retryAt = 0;
     _failures = 0;
     _lastSent = 0;
@@ -96,10 +98,15 @@ class ReliablePublisher {
           throw const ApiFailure('invalid_request');
         }
         if (remote?.revision != _baseline?.revision) {
+          // Only ask the driver to choose when a choice would change something;
+          // a differing location alone is replaced by the next fix.
           if (remote == null ||
-              _attempt == null ||
-              canonical(remote.driver.snapshot) !=
-                  canonical(_attempt!.snapshot)) {
+              ![_pending, _attempt].any(
+                (d) =>
+                    d != null &&
+                    canonical(operationalSettings(d)) ==
+                        canonical(operationalSettings(remote.driver)),
+              )) {
             stop();
             state('conflict', remote);
             return;
@@ -111,7 +118,22 @@ class ReliablePublisher {
       }
       final pending = _pending;
       if (pending == null) {
-        state('waiting', null);
+        // Back from the background with nothing new to send.
+        // A report from before this start says nothing about this shift; reading
+        // its "off duty" here would switch GPS off before the first fix.
+        final sent = _baseline?.revision == _startRevision
+            ? null
+            : _baseline?.driver;
+        state(
+          sent == null
+              ? 'waiting'
+              : !sent.duty
+              ? 'off_duty'
+              : sent.fresh(clock())
+              ? 'live'
+              : 'gps_stale',
+          null,
+        );
         return;
       }
       final snapshot = pending.publishable(clock());
