@@ -98,12 +98,12 @@ class ReliablePublisher {
         if (remote?.revision != _baseline?.revision) {
           // Only ask the driver to choose when a choice would change something;
           // a differing location alone is replaced by the next fix.
-          final theirs = remote == null
-              ? null
-              : canonical(operationalSettings(remote.driver));
-          if (theirs == null ||
+          if (remote == null ||
               ![_pending, _attempt].any(
-                (d) => d != null && canonical(operationalSettings(d)) == theirs,
+                (d) =>
+                    d != null &&
+                    canonical(operationalSettings(d)) ==
+                        canonical(operationalSettings(remote.driver)),
               )) {
             stop();
             state('conflict', remote);
