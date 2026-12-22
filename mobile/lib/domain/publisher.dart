@@ -35,6 +35,7 @@ class ReliablePublisher {
   }) : clock = clock ?? epoch;
   int _generation = 0, _retryAt = 0, _failures = 0, _lastSent = 0;
   String? _owner;
+  int? _startRevision;
   Report? _baseline;
   Driver? _pending, _attempt;
   bool _busy = false, _recover = false;
@@ -43,6 +44,7 @@ class ReliablePublisher {
     stop();
     _owner = id;
     _baseline = baseline;
+    _startRevision = baseline?.revision;
     _retryAt = 0;
     _failures = 0;
     _lastSent = 0;
@@ -117,7 +119,11 @@ class ReliablePublisher {
       final pending = _pending;
       if (pending == null) {
         // Back from the background with nothing new to send.
-        final sent = _baseline?.driver;
+        // A report from before this start says nothing about this shift; reading
+        // its "off duty" here would switch GPS off before the first fix.
+        final sent = _baseline?.revision == _startRevision
+            ? null
+            : _baseline?.driver;
         state(
           sent == null
               ? 'waiting'

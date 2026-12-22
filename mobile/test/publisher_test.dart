@@ -131,6 +131,20 @@ void main() {
     await p.flush();
     expect(state, 'live');
   });
+  test('returning before the first fix ignores the previous shift', () async {
+    String state = '';
+    final previous = report(fixture(duty: false), revision: 3);
+    final p = ReliablePublisher(
+      read: (_) async => previous,
+      send: (d, _) async => report(d),
+      saved: (_) {},
+      state: (s, _) => state = s,
+    );
+    p.start('driver-1', previous);
+    p.reconnect();
+    await p.flush();
+    expect(state, 'waiting');
+  });
   test('a competing phone never gets overwritten during recovery', () async {
     var now = epoch(), sends = 0;
     String state = '';
