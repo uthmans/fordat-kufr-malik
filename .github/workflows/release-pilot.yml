@@ -24,8 +24,22 @@ jobs:
         working-directory: mobile
       - run: flutter test
         working-directory: mobile
+      # Without a fixed key every build is signed differently and cannot
+      # install over the previous one.
+      - name: Use the fixed signing key
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_DEBUG_KEYSTORE }}
+        run: |
+          test -n "$KEYSTORE" || { echo "::error::ANDROID_DEBUG_KEYSTORE secret is missing"; exit 1; }
+          mkdir -p ~/.android
+          echo "$KEYSTORE" | base64 -di > ~/.android/debug.keystore
       - run: flutter build apk --debug --no-pub
         working-directory: mobile
+      - name: Check the APK was signed with that key
+        run: |
+          apksigner="$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)"
+          "$apksigner" verify --print-certs mobile/build/app/outputs/flutter-apk/app-debug.apk |
+            grep -i 433a91c54bcbc23c4222448ade6987529992cfa71d34e26f04f72075c99df26c
       - name: Publish pre-release with the test APK
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

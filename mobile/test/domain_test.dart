@@ -32,6 +32,7 @@ void main() {
       expect(report(d).live(now), isTrue);
       expect(report(d, received: now - gpsFreshMs).live(now), isFalse);
       expect(report(d, received: now - gpsFreshMs).lastSeen(now), isTrue);
+      expect(report(d, received: now - lastSeenMs).lastSeen(now), isFalse);
       expect(report(fixture(duty: false)).live(now), isFalse);
       expect(report(fixture(duty: false)).lastSeen(now), isFalse);
     },

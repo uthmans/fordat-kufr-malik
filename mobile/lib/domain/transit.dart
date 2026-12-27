@@ -5,6 +5,8 @@ typedef Json = Map<String, dynamic>;
 const gpsFreshMs = 120000;
 const seatsFreshMs = 600000;
 const inactivityMs = 2700000;
+// A driver who never ended their shift drops off "Last seen" after this long.
+const lastSeenMs = 10800000;
 const publicFields = <String>{
   'id',
   'nameEn',
@@ -218,7 +220,7 @@ class Report {
       driver.data['gpsMode'] == 'live' &&
       driver.fixTime > 0 &&
       driver.fixTime <= now &&
-      received.millisecondsSinceEpoch <= now;
+      recent(received.millisecondsSinceEpoch, now, lastSeenMs);
 }
 
 String lastSeenLabel(int timestamp, int now, bool ar) {
