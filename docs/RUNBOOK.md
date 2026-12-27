@@ -47,3 +47,9 @@ fetch fails the contact buttons stay disabled until a later refresh succeeds.
 - Order when releasing: apply the migration, run the load file, then ship the new app.
   Older installed apps still carry the numbers they were built with.
 - `src/data/initialDrivers.ts` and the tests only contain fake `+97259000000x` numbers.
+
+## Android signing key
+
+Pilot APKs are signed with the key in the `ANDROID_DEBUG_KEYSTORE` repo secret (a base64
+PKCS12 keystore, alias `androiddebugkey`, password `android`). The owner keeps a private backup.
+If it is lost, a new key means every phone has to uninstall and reinstall once.
